@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMenu(data) {
+      return data.keys().hasAll([
+          'name', 'zone', 'price', 'ticketCount', 'category',
+          'description', 'soldOut', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'zone', 'price', 'ticketCount', 'category',
+          'description', 'soldOut', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.zone in ['counter', 'concession']
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && data.ticketCount is number && data.ticketCount >= 0 && data.ticketCount <= 100
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 30
+        && data.description is string && data.description.size() <= 120
+        && data.soldOut is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'source', 'status', 'customerLabel', 'items',
+          'hasCounter', 'hasConcession', 'totalAmount', 'totalTickets',
+          'team', 'concessionReady', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'source', 'status', 'customerLabel', 'items',
+          'hasCounter', 'hasConcession', 'totalAmount', 'totalTickets',
+          'team', 'concessionReady', 'createdAt', 'updatedAt'
+        ])
+        && data.orderNumber is number && data.orderNumber >= 1 && data.orderNumber <= 999999
+        && data.source in ['kiosk', 'counter', 'concession']
+        && data.status in ['waiting_accept', 'accepted', 'completed', 'cancelled']
+        && data.customerLabel is string && data.customerLabel.size() <= 40
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 20
+        && data.items[0] is map
+        && data.hasCounter is bool
+        && data.hasConcession is bool
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000
+        && data.totalTickets is number && data.totalTickets >= 0 && data.totalTickets <= 1000
+        && data.team in ['team1', 'team2', 'none']
+        && data.concessionReady is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoothStats(data) {
+      return data.keys().hasAll(['team1Tickets', 'team2Tickets', 'orderSeq', 'updatedAt'])
+        && data.keys().hasOnly(['team1Tickets', 'team2Tickets', 'orderSeq', 'updatedAt'])
+        && data.team1Tickets is number && data.team1Tickets >= 0 && data.team1Tickets <= 1000000
+        && data.team2Tickets is number && data.team2Tickets >= 0 && data.team2Tickets <= 1000000
+        && data.orderSeq is number && data.orderSeq >= 0 && data.orderSeq <= 999999
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicketLog(data) {
+      return data.keys().hasAll(['team', 'delta', 'reason', 'source', 'orderNumber', 'createdAt'])
+        && data.keys().hasOnly(['team', 'delta', 'reason', 'source', 'orderNumber', 'createdAt'])
+        && data.team in ['team1', 'team2']
+        && data.delta is number && data.delta >= -1000000 && data.delta <= 1000000
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 80
+        && data.source in ['order', 'manual', 'reset']
+        && data.orderNumber is number && data.orderNumber >= 0 && data.orderNumber <= 999999
+        && data.createdAt is timestamp;
+    }
+
+    // Booth menus (public booth kiosk + POS + admin menu management)
+    match /menus/{menuId} {
+      allow get: if isValidId(menuId);
+      allow list: if resource.data.zone in ['counter', 'concession'];
+      allow create: if isValidId(menuId)
+        && isValidMenu(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(menuId)
+        && isValidMenu(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'zone', 'price', 'ticketCount', 'category',
+          'description', 'soldOut', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isValidId(menuId);
+    }
+
+    // Real-time orders (kiosk -> counter / concession POS)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if resource.data.status in ['waiting_accept', 'accepted', 'completed', 'cancelled'];
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().source == 'kiosk' && incoming().status == 'waiting_accept' && incoming().team == 'none') ||
+          (incoming().source in ['counter', 'concession'] && incoming().status == 'completed' && incoming().team in ['team1', 'team2'])
+        );
+      allow update: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().source == existing().source
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Accept incoming kiosk order
+          (existing().status == 'waiting_accept'
+            && incoming().status == 'accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action: Confirm ticket received & complete order
+          (existing().status == 'accepted'
+            && incoming().status == 'completed'
+            && incoming().team in ['team1', 'team2']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'team', 'updatedAt'])) ||
+          // Action: Cancel non-terminal order
+          (existing().status in ['waiting_accept', 'accepted']
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action: Mark concession items ready / handed off
+          (existing().status in ['accepted', 'completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['concessionReady', 'updatedAt']))
+        );
+      allow delete: if isValidId(orderId);
+    }
+
+    // Booth ticket tally summary (1팀/2팀 tickets & order sequence)
+    match /boothStats/{statsId} {
+      allow get: if isValidId(statsId) && statsId == 'summary';
+      allow list: if false;
+      allow create: if statsId == 'summary'
+        && isValidBoothStats(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if statsId == 'summary'
+        && isValidBoothStats(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['orderSeq', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['team1Tickets', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['team2Tickets', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['team1Tickets', 'team2Tickets', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['team1Tickets', 'team2Tickets', 'orderSeq', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // Append-only ticket tally log
+    match /ticketLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if resource.data.team in ['team1', 'team2'];
+      allow create: if isValidId(logId)
+        && isValidTicketLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

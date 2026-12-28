@@ -1,0 +1,220 @@
+{
+  "entities": {
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "카운터용 및 매점용 POS/키오스크 메뉴 항목",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "메뉴 이름"
+        },
+        "zone": {
+          "type": "string",
+          "enum": ["counter", "concession"],
+          "description": "메뉴 구분 (counter: 카운터용, concession: 매점용)"
+        },
+        "price": {
+          "type": "number",
+          "description": "가격 (원)"
+        },
+        "ticketCount": {
+          "type": "number",
+          "description": "필요 티켓 수량 (장)"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "세부 카테고리"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "메뉴 설명"
+        },
+        "soldOut": {
+          "type": "boolean",
+          "description": "품절 여부"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "정렬 순서"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "생성 시각"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "수정 시각"
+        }
+      },
+      "required": ["name", "zone", "price", "ticketCount", "category", "description", "soldOut", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "키오스크 및 포스 주문 기록",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "number",
+          "description": "주문 번호"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["kiosk", "counter", "concession"],
+          "description": "주문 발생 화면"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting_accept", "accepted", "completed", "cancelled"],
+          "description": "주문 처리 상태"
+        },
+        "customerLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "손님 호출명 또는 메모"
+        },
+        "items": {
+          "type": "array",
+          "description": "주문 메뉴 목록 (최대 20개)"
+        },
+        "hasCounter": {
+          "type": "boolean",
+          "description": "카운터 메뉴 포함 여부"
+        },
+        "hasConcession": {
+          "type": "boolean",
+          "description": "매점 메뉴 포함 여부"
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "총 금액 (원)"
+        },
+        "totalTickets": {
+          "type": "number",
+          "description": "총 티켓 수량 (장)"
+        },
+        "team": {
+          "type": "string",
+          "enum": ["team1", "team2", "none"],
+          "description": "티켓 집계 팀"
+        },
+        "concessionReady": {
+          "type": "boolean",
+          "description": "매점 준비/전달 완료 여부"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "주문 시각"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "상태 변경 시각"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "source",
+        "status",
+        "customerLabel",
+        "items",
+        "hasCounter",
+        "hasConcession",
+        "totalAmount",
+        "totalTickets",
+        "team",
+        "concessionReady",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BoothStats": {
+      "title": "BoothStats",
+      "description": "1팀/2팀 받은 티켓 집계 및 주문 순번 요약",
+      "type": "object",
+      "properties": {
+        "team1Tickets": {
+          "type": "number",
+          "description": "1팀 받은 티켓 개수"
+        },
+        "team2Tickets": {
+          "type": "number",
+          "description": "2팀 받은 티켓 개수"
+        },
+        "orderSeq": {
+          "type": "number",
+          "description": "최근 발급 주문 번호"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "마지막 갱신 시각"
+        }
+      },
+      "required": ["team1Tickets", "team2Tickets", "orderSeq", "updatedAt"]
+    },
+    "TicketLog": {
+      "title": "TicketLog",
+      "description": "티켓 집계 변동 이력",
+      "type": "object",
+      "properties": {
+        "team": {
+          "type": "string",
+          "enum": ["team1", "team2"],
+          "description": "대상 팀"
+        },
+        "delta": {
+          "type": "number",
+          "description": "티켓 증감 수량"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "집계 사유"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["order", "manual", "reset"],
+          "description": "집계 출처"
+        },
+        "orderNumber": {
+          "type": "number",
+          "description": "연관 주문 번호 (수동 시 0)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "기록 시각"
+        }
+      },
+      "required": ["team", "delta", "reason", "source", "orderNumber", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/menus/{menuId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "카운터용/매점용 메뉴 목록"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "실시간 키오스크 및 포스 주문 큐"
+    },
+    "/boothStats/{statsId}": {
+      "schema": { "$ref": "#/entities/BoothStats" },
+      "description": "부스 티켓 집계(1팀/2팀) 및 주문 순번 요약 문서 (summary)"
+    },
+    "/ticketLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TicketLog" },
+      "description": "티켓 수령 및 수동 집계 로그"
+    }
+  }
+}

@@ -1,0 +1,270 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateCartTotals,
+  calculateTeamTicketTotals,
+  canTransitionOrderStatus,
+  deriveOrderChannels,
+  formatOrderNumber,
+  formatTickets,
+  formatWon,
+  reorderMenus,
+  sortMenus,
+  summarizeOrdersByChannel,
+  syncCartWithLiveMenus,
+  updateCartItemQty,
+  upsertCartItem,
+  validateMenuInput,
+  verifyAdminPin,
+} from './posLogic';
+import type { BoothOrder, CartItem, MenuItem } from '../types';
+
+const counterItem: MenuItem = {
+  id: 'm1',
+  name: 'MGM 게임 패스',
+  zone: 'counter',
+  price: 2000,
+  ticketCount: 2,
+  category: '게임',
+  description: '게임 2회 이용권',
+  soldOut: false,
+  sortOrder: 1,
+};
+
+const concessionItem: MenuItem = {
+  id: 'm2',
+  name: '블루 레모네이드',
+  zone: 'concession',
+  price: 1500,
+  ticketCount: 1,
+  category: '음료',
+  description: '시원한 시그니처 에이드',
+  soldOut: false,
+  sortOrder: 2,
+};
+
+test('formatOrderNumber pads order sequence correctly', () => {
+  assert.equal(formatOrderNumber(1), '#001');
+  assert.equal(formatOrderNumber(42), '#042');
+  assert.equal(formatOrderNumber(1024), '#1024');
+});
+
+test('formatWon and formatTickets render Korean units', () => {
+  assert.equal(formatWon(3500), '3,500원');
+  assert.equal(formatWon(0), '0원');
+  assert.equal(formatTickets(12), '12장');
+});
+
+test('calculateCartTotals computes amount, tickets, and item count', () => {
+  const cart: CartItem[] = [
+    { menu: counterItem, qty: 2 },
+    { menu: concessionItem, qty: 1 },
+  ];
+  assert.deepEqual(calculateCartTotals(cart), {
+    totalAmount: 5500,
+    totalTickets: 5,
+    totalItems: 3,
+  });
+});
+
+test('upsertCartItem and updateCartItemQty manage cart state accurately', () => {
+  let cart: CartItem[] = [];
+  cart = upsertCartItem(cart, counterItem);
+  assert.equal(cart.length, 1);
+  assert.equal(cart[0].qty, 1);
+
+  cart = upsertCartItem(cart, counterItem);
+  assert.equal(cart[0].qty, 2);
+
+  cart = updateCartItemQty(cart, 'm1', -1);
+  assert.equal(cart[0].qty, 1);
+
+  cart = updateCartItemQty(cart, 'm1', -1);
+  assert.equal(cart.length, 0);
+});
+
+test('deriveOrderChannels identifies counter and concession presence', () => {
+  assert.deepEqual(
+    deriveOrderChannels([{ zone: 'counter' }, { zone: 'concession' }]),
+    { hasCounter: true, hasConcession: true }
+  );
+  assert.deepEqual(deriveOrderChannels([{ zone: 'concession' }]), {
+    hasCounter: false,
+    hasConcession: true,
+  });
+});
+
+test('calculateTeamTicketTotals computes grand total and percentages', () => {
+  assert.deepEqual(calculateTeamTicketTotals(0, 0), {
+    team1: 0,
+    team2: 0,
+    grandTotal: 0,
+    team1Percent: 50,
+    team2Percent: 50,
+  });
+  assert.deepEqual(calculateTeamTicketTotals(12, 8), {
+    team1: 12,
+    team2: 8,
+    grandTotal: 20,
+    team1Percent: 60,
+    team2Percent: 40,
+  });
+});
+
+test('canTransitionOrderStatus enforces state machine rules', () => {
+  assert.equal(canTransitionOrderStatus('waiting_accept', 'accepted'), true);
+  assert.equal(canTransitionOrderStatus('waiting_accept', 'completed'), false);
+  assert.equal(canTransitionOrderStatus('accepted', 'completed'), true);
+  assert.equal(canTransitionOrderStatus('completed', 'waiting_accept'), false);
+  assert.equal(canTransitionOrderStatus('cancelled', 'accepted'), false);
+});
+
+test('verifyAdminPin validates 0309 strictly', () => {
+  assert.equal(verifyAdminPin('0309'), true);
+  assert.equal(verifyAdminPin(' 0309 '), true);
+  assert.equal(verifyAdminPin('1234'), false);
+  assert.equal(verifyAdminPin('0308'), false);
+});
+
+test('validateMenuInput catches invalid values and accepts valid menus', () => {
+  assert.equal(
+    validateMenuInput({
+      name: '소떡소떡',
+      zone: 'concession',
+      price: 2000,
+      ticketCount: 2,
+      category: '간식',
+      description: '매콤달콤 소스',
+    }).valid,
+    true
+  );
+  assert.equal(
+    validateMenuInput({
+      name: '',
+      zone: 'concession',
+      price: 2000,
+      ticketCount: 2,
+      category: '간식',
+      description: '',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateMenuInput({
+      name: '오류메뉴',
+      zone: 'counter',
+      price: -100,
+      ticketCount: 1,
+      category: '게임',
+      description: '',
+    }).valid,
+    false
+  );
+});
+
+test('summarizeOrdersByChannel tallies counter and concession queues', () => {
+  const sampleOrders: BoothOrder[] = [
+    {
+      id: 'o1',
+      orderNumber: 1,
+      source: 'kiosk',
+      status: 'waiting_accept',
+      customerLabel: '',
+      items: [],
+      hasCounter: true,
+      hasConcession: true,
+      totalAmount: 3500,
+      totalTickets: 3,
+      team: 'none',
+      concessionReady: false,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'o2',
+      orderNumber: 2,
+      source: 'kiosk',
+      status: 'accepted',
+      customerLabel: '',
+      items: [],
+      hasCounter: false,
+      hasConcession: true,
+      totalAmount: 1500,
+      totalTickets: 1,
+      team: 'none',
+      concessionReady: false,
+      createdAt: 2,
+      updatedAt: 2,
+    },
+    {
+      id: 'o3',
+      orderNumber: 3,
+      source: 'kiosk',
+      status: 'completed',
+      customerLabel: '',
+      items: [],
+      hasCounter: true,
+      hasConcession: true,
+      totalAmount: 2000,
+      totalTickets: 2,
+      team: 'team1',
+      concessionReady: true,
+      createdAt: 3,
+      updatedAt: 3,
+    },
+  ];
+  assert.deepEqual(summarizeOrdersByChannel(sampleOrders), {
+    counterWaiting: 1,
+    counterAccepted: 1,
+    counterCompleted: 1,
+    concessionPending: 1,
+    concessionCompleted: 1,
+  });
+});
+
+test('syncCartWithLiveMenus updates edited items and removes deleted or sold-out items', () => {
+  const cart: CartItem[] = [
+    { menu: counterItem, qty: 2 },
+    { menu: concessionItem, qty: 1 },
+  ];
+  const updatedCounter: MenuItem = { ...counterItem, name: 'MGM 패스 리뉴얼', ticketCount: 3 };
+  const soldOutConcession: MenuItem = { ...concessionItem, soldOut: true };
+
+  const synced = syncCartWithLiveMenus(cart, [updatedCounter, soldOutConcession]);
+  assert.equal(synced.length, 1);
+  assert.equal(synced[0].menu.name, 'MGM 패스 리뉴얼');
+  assert.equal(synced[0].menu.ticketCount, 3);
+  assert.equal(synced[0].qty, 2);
+
+  assert.equal(syncCartWithLiveMenus(cart, []).length, 0);
+});
+
+test('sortMenus sorts by custom order, Korean name, and ticket count', () => {
+  const list = [
+    { id: 'a', name: '청포도에이드', sortOrder: 2, ticketCount: 2 },
+    { id: 'b', name: '레몬에이드', sortOrder: 1, ticketCount: 1 },
+    { id: 'c', name: 'T1 Set', sortOrder: 3, ticketCount: 4 },
+  ];
+  assert.deepEqual(sortMenus(list, 'custom').map((x) => x.id), ['b', 'a', 'c']);
+  assert.deepEqual(sortMenus(list, 'name_asc').map((x) => x.id), ['b', 'a', 'c']);
+  assert.deepEqual(sortMenus(list, 'name_desc').map((x) => x.id), ['c', 'a', 'b']);
+  assert.deepEqual(sortMenus(list, 'tickets_desc').map((x) => x.id), ['c', 'a', 'b']);
+});
+
+test('reorderMenus moves item and reassigns sequential sortOrder', () => {
+  const list = [
+    { id: 'm1', sortOrder: 1 },
+    { id: 'm2', sortOrder: 2 },
+    { id: 'm3', sortOrder: 3 },
+  ];
+  const reordered = reorderMenus(list, 2, 0);
+  assert.deepEqual(
+    reordered.map((x) => ({ id: x.id, sortOrder: x.sortOrder })),
+    [
+      { id: 'm3', sortOrder: 1 },
+      { id: 'm1', sortOrder: 2 },
+      { id: 'm2', sortOrder: 3 },
+    ]
+  );
+  assert.equal(reorderMenus(list, 1, 1), list);
+});

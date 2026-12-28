@@ -1,0 +1,273 @@
+import type { BoothOrder, CartItem, MenuInput, MenuZone, OrderItem, OrderStatus } from '../types';
+
+export const ADMIN_PIN = '0309';
+
+export const FIELD_LIMITS = {
+  menuNameMax: 60,
+  menuCategoryMax: 30,
+  menuDescMax: 120,
+  customerLabelMax: 40,
+  ticketLogReasonMax: 80,
+  maxOrderItems: 20,
+  maxPrice: 1000000,
+  maxTicketsPerItem: 100,
+} as const;
+
+export const ALLOWED_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  waiting_accept: ['accepted', 'cancelled'],
+  accepted: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};
+
+export function formatOrderNumber(seq: number): string {
+  const safe = Math.max(0, Math.floor(seq));
+  return `#${String(safe).padStart(3, '0')}`;
+}
+
+export function formatWon(amount: number): string {
+  const safe = Math.max(0, Math.round(amount));
+  return `${safe.toLocaleString('ko-KR')}원`;
+}
+
+export function formatTickets(count: number): string {
+  const safe = Math.max(0, Math.round(count));
+  return `${safe.toLocaleString('ko-KR')}장`;
+}
+
+export function formatTimeKo(timestampMs: number): string {
+  if (!timestampMs || Number.isNaN(timestampMs)) return '--:--';
+  const d = new Date(timestampMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function calculateCartTotals(cart: CartItem[]): {
+  totalAmount: number;
+  totalTickets: number;
+  totalItems: number;
+} {
+  let totalAmount = 0;
+  let totalTickets = 0;
+  let totalItems = 0;
+
+  for (const entry of cart) {
+    const qty = Math.max(0, Math.floor(entry.qty));
+    if (qty === 0) continue;
+    totalAmount += Math.max(0, entry.menu.price) * qty;
+    totalTickets += Math.max(0, entry.menu.ticketCount) * qty;
+    totalItems += qty;
+  }
+
+  return { totalAmount, totalTickets, totalItems };
+}
+
+export function cartToOrderItems(cart: CartItem[]): OrderItem[] {
+  return cart
+    .filter((entry) => entry.qty > 0)
+    .slice(0, FIELD_LIMITS.maxOrderItems)
+    .map((entry) => ({
+      menuId: entry.menu.id,
+      name: entry.menu.name.slice(0, FIELD_LIMITS.menuNameMax),
+      zone: entry.menu.zone,
+      price: Math.max(0, Math.round(entry.menu.price)),
+      ticketCount: Math.max(0, Math.round(entry.menu.ticketCount)),
+      qty: Math.max(1, Math.floor(entry.qty)),
+    }));
+}
+
+export function deriveOrderChannels(items: Pick<OrderItem, 'zone'>[]): {
+  hasCounter: boolean;
+  hasConcession: boolean;
+} {
+  let hasCounter = false;
+  let hasConcession = false;
+  for (const item of items) {
+    if (item.zone === 'counter') hasCounter = true;
+    if (item.zone === 'concession') hasConcession = true;
+  }
+  return { hasCounter, hasConcession };
+}
+
+export function calculateTeamTicketTotals(team1Tickets: number, team2Tickets: number): {
+  team1: number;
+  team2: number;
+  grandTotal: number;
+  team1Percent: number;
+  team2Percent: number;
+} {
+  const team1 = Math.max(0, Math.floor(team1Tickets));
+  const team2 = Math.max(0, Math.floor(team2Tickets));
+  const grandTotal = team1 + team2;
+  if (grandTotal === 0) {
+    return { team1, team2, grandTotal: 0, team1Percent: 50, team2Percent: 50 };
+  }
+  const team1Percent = Math.round((team1 / grandTotal) * 100);
+  return {
+    team1,
+    team2,
+    grandTotal,
+    team1Percent,
+    team2Percent: 100 - team1Percent,
+  };
+}
+
+export function canTransitionOrderStatus(from: OrderStatus, to: OrderStatus): boolean {
+  return ALLOWED_STATUS_TRANSITIONS[from].includes(to);
+}
+
+export function verifyAdminPin(pin: string): boolean {
+  return pin.trim() === ADMIN_PIN;
+}
+
+export function validateMenuInput(input: MenuInput): { valid: boolean; error?: string } {
+  const name = input.name.trim();
+  const category = input.category.trim();
+  const description = input.description.trim();
+
+  if (!name) return { valid: false, error: '메뉴 이름을 입력해 주세요.' };
+  if (name.length > FIELD_LIMITS.menuNameMax) {
+    return { valid: false, error: `메뉴 이름은 ${FIELD_LIMITS.menuNameMax}자 이내로 입력해 주세요.` };
+  }
+  if (input.zone !== 'counter' && input.zone !== 'concession') {
+    return { valid: false, error: '카운터용 또는 매점용 구분을 선택해 주세요.' };
+  }
+  if (!Number.isFinite(input.price) || input.price < 0 || input.price > FIELD_LIMITS.maxPrice) {
+    return { valid: false, error: '가격은 0원 이상 1,000,000원 이하로 입력해 주세요.' };
+  }
+  if (
+    !Number.isFinite(input.ticketCount) ||
+    input.ticketCount < 0 ||
+    input.ticketCount > FIELD_LIMITS.maxTicketsPerItem
+  ) {
+    return { valid: false, error: '티켓 개수는 0장 이상 100장 이하로 입력해 주세요.' };
+  }
+  if (!category) return { valid: false, error: '카테고리를 입력해 주세요.' };
+  if (category.length > FIELD_LIMITS.menuCategoryMax) {
+    return { valid: false, error: `카테고리는 ${FIELD_LIMITS.menuCategoryMax}자 이내로 입력해 주세요.` };
+  }
+  if (description.length > FIELD_LIMITS.menuDescMax) {
+    return { valid: false, error: `설명은 ${FIELD_LIMITS.menuDescMax}자 이내로 입력해 주세요.` };
+  }
+  return { valid: true };
+}
+
+export function getZoneLabel(zone: MenuZone): string {
+  return zone === 'counter' ? '카운터용' : '매점용';
+}
+
+export function getStatusLabel(status: OrderStatus): string {
+  switch (status) {
+    case 'waiting_accept':
+      return '수락 대기';
+    case 'accepted':
+      return '티켓 확인 대기';
+    case 'completed':
+      return '티켓 수령 완료';
+    case 'cancelled':
+      return '취소됨';
+  }
+}
+
+export function summarizeOrdersByChannel(orders: BoothOrder[]): {
+  counterWaiting: number;
+  counterAccepted: number;
+  counterCompleted: number;
+  concessionPending: number;
+  concessionCompleted: number;
+} {
+  let counterWaiting = 0;
+  let counterAccepted = 0;
+  let counterCompleted = 0;
+  let concessionPending = 0;
+  let concessionCompleted = 0;
+
+  for (const order of orders) {
+    if (order.status === 'waiting_accept') counterWaiting += 1;
+    if (order.status === 'accepted') counterAccepted += 1;
+    if (order.status === 'completed') counterCompleted += 1;
+
+    if (order.hasConcession && (order.status === 'accepted' || order.status === 'completed')) {
+      if (order.concessionReady) concessionCompleted += 1;
+      else concessionPending += 1;
+    }
+  }
+
+  return {
+    counterWaiting,
+    counterAccepted,
+    counterCompleted,
+    concessionPending,
+    concessionCompleted,
+  };
+}
+
+export function upsertCartItem(cart: CartItem[], menu: CartItem['menu']): CartItem[] {
+  const idx = cart.findIndex((entry) => entry.menu.id === menu.id);
+  if (idx >= 0) {
+    return cart.map((entry, i) => (i === idx ? { ...entry, qty: entry.qty + 1 } : entry));
+  }
+  if (cart.length >= FIELD_LIMITS.maxOrderItems) return cart;
+  return [...cart, { menu, qty: 1 }];
+}
+
+export function updateCartItemQty(cart: CartItem[], menuId: string, delta: number): CartItem[] {
+  return cart
+    .map((entry) => (entry.menu.id === menuId ? { ...entry, qty: entry.qty + delta } : entry))
+    .filter((entry) => entry.qty > 0);
+}
+
+export function syncCartWithLiveMenus(cart: CartItem[], menus: CartItem['menu'][]): CartItem[] {
+  if (cart.length === 0) return cart;
+  const menuMap = new Map(menus.map((m) => [m.id, m]));
+  const next: CartItem[] = [];
+  for (const entry of cart) {
+    const live = menuMap.get(entry.menu.id);
+    if (!live || live.soldOut) continue;
+    next.push({ menu: live, qty: entry.qty });
+  }
+  return next;
+}
+
+export type MenuSortMode = 'custom' | 'name_asc' | 'name_desc' | 'tickets_asc' | 'tickets_desc';
+
+export function sortMenus<T extends { name: string; sortOrder: number; ticketCount: number }>(
+  items: T[],
+  mode: MenuSortMode
+): T[] {
+  const copy = [...items];
+  switch (mode) {
+    case 'name_asc':
+      return copy.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    case 'name_desc':
+      return copy.sort((a, b) => b.name.localeCompare(a.name, 'ko'));
+    case 'tickets_asc':
+      return copy.sort((a, b) => a.ticketCount - b.ticketCount || a.name.localeCompare(b.name, 'ko'));
+    case 'tickets_desc':
+      return copy.sort((a, b) => b.ticketCount - a.ticketCount || a.name.localeCompare(b.name, 'ko'));
+    case 'custom':
+    default:
+      return copy.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ko'));
+  }
+}
+
+export function reorderMenus<T extends { id: string; sortOrder: number }>(
+  items: T[],
+  fromIndex: number,
+  toIndex: number
+): T[] {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next.map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+}

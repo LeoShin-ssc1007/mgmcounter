@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Noto Sans KR", sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans KR", ui-monospace, monospace;
+  --color-royal-50: #eff4ff;
+  --color-royal-100: #dce7fe;
+  --color-royal-200: #bfd4fd;
+  --color-royal-300: #93b5fb;
+  --color-royal-400: #5c8df6;
+  --color-royal-500: #2962e8;
+  --color-royal-600: #1348cf;
+  --color-royal-700: #0b3aa4;
+  --color-royal-800: #092d80;
+  --color-royal-900: #0a2563;
+  --color-royal-950: #071942;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #f3f6fc;
+    color: #0f1d3a;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes subtle-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-subtle-enter {
+  animation: subtle-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-subtle-enter {
+    animation: none;
+  }
+}
