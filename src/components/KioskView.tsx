@@ -432,7 +432,7 @@ export function KioskView({
                         name={menu.name}
                         category={menu.category}
                         selected={isSelected}
-                        className="w-12 h-12 sm:w-[54px] sm:h-[54px]"
+                        className="w-16 h-16 sm:w-[68px] sm:h-[68px]"
                       />
                     </div>
 
