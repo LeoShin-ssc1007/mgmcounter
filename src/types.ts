@@ -31,6 +31,8 @@ export interface OrderItem {
 export interface CartItem {
   menu: MenuItem;
   qty: number;
+  cartKey?: string;
+  optionSummary?: string;
 }
 
 export interface BoothOrder {
@@ -46,6 +48,8 @@ export interface BoothOrder {
   totalTickets: number;
   team: OrderTeam;
   concessionReady: boolean;
+  sentToConcession?: boolean;
+  visitorCount?: number;
   createdAt: number;
   updatedAt: number;
 }

@@ -7,6 +7,7 @@ import {
   formatTickets,
   formatTimeKo,
   getStatusLabel,
+  isConcessionOrderVisible,
   syncCartWithLiveMenus,
   updateCartItemQty,
   upsertCartItem,
@@ -47,11 +48,7 @@ export function ConcessionPosView({
   }, [menus]);
 
   const pickupOrders = useMemo(() => {
-    return orders.filter(
-      (o) =>
-        o.hasConcession &&
-        (o.status === 'accepted' || o.status === 'completed')
-    );
+    return orders.filter(isConcessionOrderVisible);
   }, [orders]);
 
   const pendingPickupCount = useMemo(
@@ -109,7 +106,7 @@ export function ConcessionPosView({
             매점 직원용 포스
           </h1>
           <p className="text-sm text-[#4B5E82] mt-1">
-            음료·간식을 바로 판매하거나 카운터에서 수락된 매점 주문을 전달 완료 처리합니다.
+            카운터에서 티켓 확인 후 [매점으로 전송]을 누른 매점 주문만 이곳에 표시됩니다.
           </p>
         </div>
 
@@ -334,7 +331,7 @@ export function ConcessionPosView({
                 전달할 매점 주문이 없습니다
               </p>
               <p className="text-sm text-[#5B6D91] mt-1">
-                카운터에서 수락된 매점 포함 주문이 이곳에 표시됩니다.
+                카운터에서 티켓 확인 후 [매점으로 전송] 버튼을 누르면 실시간으로 표시됩니다.
               </p>
             </div>
           ) : (

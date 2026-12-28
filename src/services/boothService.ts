@@ -419,6 +419,8 @@ export function subscribeOrders(
           totalTickets: Number(data.totalTickets ?? 0),
           team: data.team === 'team1' || data.team === 'team2' ? data.team : 'none',
           concessionReady: Boolean(data.concessionReady),
+          sentToConcession: Boolean(data.sentToConcession),
+          visitorCount: typeof data.visitorCount === 'number' ? Number(data.visitorCount) : 0,
           createdAt: toMillis(data.createdAt),
           updatedAt: toMillis(data.updatedAt),
         };
@@ -562,6 +564,8 @@ export async function createOrder(params: {
         totalTickets: Math.min(1000, totalTickets),
         team: assignedTeam,
         concessionReady: params.source === 'concession' && isImmediate ? true : false,
+        sentToConcession: params.source === 'concession' && isImmediate ? true : false,
+        visitorCount: isImmediate ? 1 : 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -615,11 +619,13 @@ export async function cancelOrder(orderId: string): Promise<void> {
 
 export async function confirmOrderTicketReceived(
   order: BoothOrder,
-  team: TeamId
+  team: TeamId,
+  visitorCount: number = 1
 ): Promise<void> {
   const orderRef = doc(db, ORDERS_COL, order.id);
   const statsRef = doc(db, STATS_COL, STATS_DOC_ID);
   const ticketsToAdd = Math.max(0, Math.round(order.totalTickets));
+  const safeVisitors = Math.max(0, Math.min(500, Math.round(visitorCount)));
 
   try {
     await runTransaction(db, async (tx) => {
@@ -633,6 +639,7 @@ export async function confirmOrderTicketReceived(
       tx.update(orderRef, {
         status: 'completed',
         team,
+        visitorCount: safeVisitors,
         updatedAt: serverTimestamp(),
       });
 
@@ -675,6 +682,17 @@ export async function toggleConcessionReady(orderId: string, ready: boolean): Pr
   try {
     await updateDoc(doc(db, ORDERS_COL, orderId), {
       concessionReady: ready,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${ORDERS_COL}/${orderId}`);
+  }
+}
+
+export async function sendOrderToConcession(orderId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, ORDERS_COL, orderId), {
+      sentToConcession: true,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

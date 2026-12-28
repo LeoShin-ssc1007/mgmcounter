@@ -67,14 +67,19 @@ export function cartToOrderItems(cart: CartItem[]): OrderItem[] {
   return cart
     .filter((entry) => entry.qty > 0)
     .slice(0, FIELD_LIMITS.maxOrderItems)
-    .map((entry) => ({
-      menuId: entry.menu.id,
-      name: entry.menu.name.slice(0, FIELD_LIMITS.menuNameMax),
-      zone: entry.menu.zone,
-      price: Math.max(0, Math.round(entry.menu.price)),
-      ticketCount: Math.max(0, Math.round(entry.menu.ticketCount)),
-      qty: Math.max(1, Math.floor(entry.qty)),
-    }));
+    .map((entry) => {
+      const displayName = entry.optionSummary
+        ? `${entry.menu.name} (${entry.optionSummary})`
+        : entry.menu.name;
+      return {
+        menuId: entry.menu.id,
+        name: displayName.slice(0, FIELD_LIMITS.menuNameMax),
+        zone: entry.menu.zone,
+        price: Math.max(0, Math.round(entry.menu.price)),
+        ticketCount: Math.max(0, Math.round(entry.menu.ticketCount)),
+        qty: Math.max(1, Math.floor(entry.qty)),
+      };
+    });
 }
 
 export function deriveOrderChannels(items: Pick<OrderItem, 'zone'>[]): {
@@ -188,7 +193,7 @@ export function summarizeOrdersByChannel(orders: BoothOrder[]): {
     if (order.status === 'accepted') counterAccepted += 1;
     if (order.status === 'completed') counterCompleted += 1;
 
-    if (order.hasConcession && (order.status === 'accepted' || order.status === 'completed')) {
+    if (order.hasConcession && order.sentToConcession === true && (order.status === 'accepted' || order.status === 'completed')) {
       if (order.concessionReady) concessionCompleted += 1;
       else concessionPending += 1;
     }
@@ -271,3 +276,52 @@ export function reorderMenus<T extends { id: string; sortOrder: number }>(
   next.splice(toIndex, 0, moved);
   return next.map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
 }
+
+export const HOME_SECRET_TAP_COUNT = 9;
+export const HOME_SECRET_TAP_RESET_MS = 3500;
+
+export function advanceSecretTapState(
+  prevCount: number,
+  lastTapAt: number,
+  now: number,
+  threshold: number = HOME_SECRET_TAP_COUNT,
+  resetMs: number = HOME_SECRET_TAP_RESET_MS
+): { count: number; lastTapAt: number; triggered: boolean } {
+  const withinWindow = lastTapAt > 0 && now - lastTapAt <= resetMs;
+  const nextCount = withinWindow ? prevCount + 1 : 1;
+  if (nextCount >= threshold) {
+    return { count: 0, lastTapAt: 0, triggered: true };
+  }
+  return { count: nextCount, lastTapAt: now, triggered: false };
+}
+
+export function checkTicketQuantityMatch(
+  expectedTickets: number,
+  receivedTickets: number
+): { matched: boolean; diff: number } {
+  const expected = Math.max(0, Math.round(expectedTickets));
+  const received = Math.max(0, Math.round(receivedTickets));
+  return {
+    matched: expected === received,
+    diff: received - expected,
+  };
+}
+
+export function calculateOrderHeadcountTotal(
+  orders: Array<Pick<BoothOrder, 'status' | 'visitorCount'>>
+): number {
+  let total = 0;
+  for (const order of orders) {
+    if (order.status === 'completed') {
+      total += Math.max(0, Math.floor(order.visitorCount ?? 0));
+    }
+  }
+  return total;
+}
+
+export function isConcessionOrderVisible(order: BoothOrder): boolean {
+  if (!order.hasConcession) return false;
+  if (order.status === 'cancelled') return false;
+  return order.sentToConcession === true;
+}
+

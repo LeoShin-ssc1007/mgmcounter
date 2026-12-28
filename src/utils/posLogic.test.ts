@@ -177,6 +177,7 @@ test('summarizeOrdersByChannel tallies counter and concession queues', () => {
       totalTickets: 3,
       team: 'none',
       concessionReady: false,
+      sentToConcession: false,
       createdAt: 1,
       updatedAt: 1,
     },
@@ -193,6 +194,7 @@ test('summarizeOrdersByChannel tallies counter and concession queues', () => {
       totalTickets: 1,
       team: 'none',
       concessionReady: false,
+      sentToConcession: true,
       createdAt: 2,
       updatedAt: 2,
     },
@@ -209,6 +211,7 @@ test('summarizeOrdersByChannel tallies counter and concession queues', () => {
       totalTickets: 2,
       team: 'team1',
       concessionReady: true,
+      sentToConcession: true,
       createdAt: 3,
       updatedAt: 3,
     },
@@ -268,3 +271,66 @@ test('reorderMenus moves item and reassigns sequential sortOrder', () => {
   );
   assert.equal(reorderMenus(list, 1, 1), list);
 });
+
+test('advanceSecretTapState triggers exactly on the 9th consecutive tap and resets after idle', async () => {
+  const { advanceSecretTapState } = await import('./posLogic.ts');
+  let count = 0;
+  let last = 0;
+  for (let i = 1; i <= 8; i++) {
+    const res = advanceSecretTapState(count, last, i * 200);
+    assert.equal(res.triggered, false);
+    assert.equal(res.count, i);
+    count = res.count;
+    last = res.lastTapAt;
+  }
+  const triggerRes = advanceSecretTapState(count, last, 1800);
+  assert.equal(triggerRes.triggered, true);
+  assert.equal(triggerRes.count, 0);
+
+  // Idle reset after > 3500ms
+  const resetRes = advanceSecretTapState(5, 1000, 6000);
+  assert.equal(resetRes.triggered, false);
+  assert.equal(resetRes.count, 1);
+});
+
+test('checkTicketQuantityMatch compares expected and received tickets accurately', async () => {
+  const { checkTicketQuantityMatch } = await import('./posLogic.ts');
+  assert.deepEqual(checkTicketQuantityMatch(4, 4), { matched: true, diff: 0 });
+  assert.deepEqual(checkTicketQuantityMatch(4, 3), { matched: false, diff: -1 });
+  assert.deepEqual(checkTicketQuantityMatch(4, 5), { matched: false, diff: 1 });
+});
+
+test('calculateOrderHeadcountTotal and isConcessionOrderVisible enforce send-to-concession gate', async () => {
+  const { calculateOrderHeadcountTotal, isConcessionOrderVisible } = await import('./posLogic.ts');
+  const baseOrder = {
+    id: 'o1',
+    orderNumber: 1,
+    source: 'kiosk' as const,
+    status: 'completed' as const,
+    customerLabel: '',
+    items: [],
+    hasCounter: false,
+    hasConcession: true,
+    totalAmount: 0,
+    totalTickets: 2,
+    team: 'team1' as const,
+    concessionReady: false,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  assert.equal(isConcessionOrderVisible(baseOrder), false);
+  assert.equal(isConcessionOrderVisible({ ...baseOrder, sentToConcession: false }), false);
+  assert.equal(isConcessionOrderVisible({ ...baseOrder, sentToConcession: true }), true);
+  assert.equal(isConcessionOrderVisible({ ...baseOrder, status: 'cancelled', sentToConcession: true }), false);
+
+  assert.equal(
+    calculateOrderHeadcountTotal([
+      { status: 'completed', visitorCount: 2 },
+      { status: 'accepted', visitorCount: 5 },
+      { status: 'completed', visitorCount: 3 },
+      { status: 'completed' },
+    ]),
+    5
+  );
+});
+

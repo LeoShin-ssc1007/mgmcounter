@@ -1,28 +1,30 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Noto Sans KR", sans-serif;
-  --font-mono: "JetBrains Mono", "Noto Sans KR", ui-monospace, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "SF Pro Display", "Pretendard", "Noto Sans KR", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "SF Pro Display", "Pretendard", "Noto Sans KR", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
   --color-royal-50: #eff4ff;
-  --color-royal-100: #dce7fe;
+  --color-royal-100: #dce6f7;
   --color-royal-200: #bfd4fd;
   --color-royal-300: #93b5fb;
   --color-royal-400: #5c8df6;
   --color-royal-500: #2962e8;
-  --color-royal-600: #1348cf;
-  --color-royal-700: #0b3aa4;
-  --color-royal-800: #092d80;
-  --color-royal-900: #0a2563;
-  --color-royal-950: #071942;
+  --color-royal-600: #0044cc;
+  --color-royal-700: #0038a8;
+  --color-royal-800: #002f87;
+  --color-royal-900: #002060;
+  --color-royal-950: #001540;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #f3f6fc;
+    background-color: #002f87;
     color: #0f1d3a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   button:not(:disabled),
@@ -36,14 +38,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+.kiosk-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #bfd4fd transparent;
+}
+
+.kiosk-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.kiosk-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.kiosk-scroll::-webkit-scrollbar-thumb {
+  background-color: #bfd4fd;
+  border-radius: 9999px;
+}
+
 @keyframes subtle-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 

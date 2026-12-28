@@ -48,7 +48,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderNumber', 'source', 'status', 'customerLabel', 'items',
           'hasCounter', 'hasConcession', 'totalAmount', 'totalTickets',
-          'team', 'concessionReady', 'createdAt', 'updatedAt'
+          'team', 'concessionReady', 'sentToConcession', 'visitorCount',
+          'createdAt', 'updatedAt'
         ])
         && data.orderNumber is number && data.orderNumber >= 1 && data.orderNumber <= 999999
         && data.source in ['kiosk', 'counter', 'concession']
@@ -62,6 +63,8 @@ service cloud.firestore {
         && data.totalTickets is number && data.totalTickets >= 0 && data.totalTickets <= 1000
         && data.team in ['team1', 'team2', 'none']
         && data.concessionReady is bool
+        && (!('sentToConcession' in data) || data.sentToConcession is bool)
+        && (!('visitorCount' in data) || (data.visitorCount is number && data.visitorCount >= 0 && data.visitorCount <= 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -128,15 +131,21 @@ service cloud.firestore {
           (existing().status == 'waiting_accept'
             && incoming().status == 'accepted'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-          // Action: Confirm ticket received & complete order
+          // Action: Confirm ticket received & complete order (with optional visitor headcount)
           (existing().status == 'accepted'
             && incoming().status == 'completed'
             && incoming().team in ['team1', 'team2']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'team', 'updatedAt'])) ||
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'team', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'team', 'visitorCount', 'updatedAt'])
+            )) ||
           // Action: Cancel non-terminal order
           (existing().status in ['waiting_accept', 'accepted']
             && incoming().status == 'cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action: Counter staff explicitly sends confirmed concession order to Concession POS
+          (existing().status == 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sentToConcession', 'updatedAt'])) ||
           // Action: Mark concession items ready / handed off
           (existing().status in ['accepted', 'completed']
             && incoming().diff(existing()).affectedKeys().hasOnly(['concessionReady', 'updatedAt']))

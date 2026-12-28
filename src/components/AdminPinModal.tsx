@@ -27,7 +27,7 @@ export function AdminPinModal({ open, onClose, onSuccess }: AdminPinModalProps) 
       setPin('');
       onSuccess();
     } else {
-      setError('비밀번호가 올바르지 않습니다. 다시 입력해 주세요.');
+      setError('틀립니다.');
       setPin('');
     }
   };
