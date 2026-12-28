@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Flame,
   Home,
   Minus,
@@ -14,6 +15,7 @@ import {
   Thermometer,
   X,
 } from 'lucide-react';
+import { useLiveClockAndTemp } from '../hooks/useLiveClockAndTemp';
 import type { BoothOrder, CartItem, MenuItem } from '../types';
 import {
   createDefaultKioskConfig,
@@ -69,6 +71,7 @@ export function KioskView({
   onSyncMenuSoldOut,
 }: KioskViewProps) {
   const [config, setConfig] = useState<KioskAdminConfig>(() => loadKioskConfig());
+  const { timeLabel, temperatureLabel } = useLiveClockAndTemp();
   const homeTapRef = useRef({ count: 0, lastTapAt: 0 });
 
   const handleHomeLogoTap = () => {
@@ -273,13 +276,20 @@ export function KioskView({
           <button
             type="button"
             onClick={() => setAdminModalOpen(true)}
-            aria-label="매점 관리자 설정 열기"
+            aria-label={`현재 시각 ${timeLabel}, 현재 온도 ${temperatureLabel}, 매점 관리자 설정 열기`}
             title="클릭하여 뱃지 · 품절 · 메뉴 관리"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#002060]/85 hover:bg-[#001540] border border-white/20 text-white text-sm font-extrabold tabular-nums tracking-tight shadow-sm transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#002060]/85 hover:bg-[#001540] border border-white/20 text-white text-xs sm:text-sm font-extrabold tabular-nums tracking-tight shadow-sm transition-colors shrink-0 whitespace-nowrap"
           >
-            <Thermometer className="w-4 h-4 text-[#93C5FD]" />
-            <span>{config.temperatureLabel}</span>
-            <Settings2 className="w-3.5 h-3.5 text-[#BFD4FD] ml-0.5" />
+            <span className="inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
+              <span>{timeLabel}</span>
+            </span>
+            <span aria-hidden="true" className="w-px h-3 bg-white/25 shrink-0" />
+            <span className="inline-flex items-center gap-0.5">
+              <Thermometer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
+              <span>{temperatureLabel}</span>
+            </span>
+            <Settings2 className="w-3.5 h-3.5 text-[#BFD4FD] shrink-0 hidden sm:block" />
           </button>
         </header>
 
@@ -357,7 +367,7 @@ export function KioskView({
             <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
               <p className="text-base font-extrabold text-[#002060]">등록된 메뉴가 없습니다</p>
               <p className="text-xs font-bold text-[#5C7099] mt-1">
-                우측 상단 24.0 설정 버튼에서 새 메뉴를 추가해 보세요.
+                우측 상단 시계 · 온도 설정 버튼에서 새 메뉴를 추가해 보세요.
               </p>
             </div>
           ) : (
