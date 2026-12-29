@@ -5,7 +5,9 @@ import { AdminView } from './components/AdminView';
 import { ConcessionPosView } from './components/ConcessionPosView';
 import { CounterPosView } from './components/CounterPosView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { KioskHomeView } from './components/KioskHomeView';
 import { KioskView } from './components/KioskView';
+import { PassKioskView } from './components/PassKioskView';
 import { TopBar } from './components/TopBar';
 import {
   acceptKioskOrder,
@@ -35,6 +37,7 @@ import { summarizeOrdersByChannel } from './utils/posLogic';
 
 function BoothApp() {
   const [mode, setMode] = useState<AppMode>('kiosk');
+  const [kioskScreen, setKioskScreen] = useState<'home' | 'pass' | 'concession'>('home');
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinPurpose, setPinPurpose] = useState<'admin' | 'staff_switch'>('staff_switch');
@@ -107,6 +110,7 @@ function BoothApp() {
   const handleReturnToKioskSecret = () => {
     setStaffPickerOpen(false);
     setPinModalOpen(false);
+    setKioskScreen('home');
     setMode('kiosk');
   };
 
@@ -240,14 +244,33 @@ function BoothApp() {
   if (mode === 'kiosk') {
     return (
       <div className="min-h-screen w-full bg-[#002F87]">
-        <KioskView
-          menus={menus}
-          orders={orders}
-          loading={loading}
-          onSubmitOrder={handleKioskSubmit}
-          onRequestStaffAccess={handleRequestStaffAccess}
-          onSyncMenuSoldOut={handleSyncMenuSoldOut}
-        />
+        {kioskScreen === 'home' && (
+          <KioskHomeView
+            onOpenPassKiosk={() => setKioskScreen('pass')}
+            onOpenConcessionKiosk={() => setKioskScreen('concession')}
+            onRequestStaffAccess={handleRequestStaffAccess}
+          />
+        )}
+
+        {kioskScreen === 'pass' && (
+          <PassKioskView
+            onBackToHome={() => setKioskScreen('home')}
+            onSubmitOrder={handleKioskSubmit}
+            onRequestStaffAccess={handleRequestStaffAccess}
+          />
+        )}
+
+        {kioskScreen === 'concession' && (
+          <KioskView
+            menus={menus}
+            orders={orders}
+            loading={loading}
+            onSubmitOrder={handleKioskSubmit}
+            onRequestStaffAccess={handleRequestStaffAccess}
+            onSyncMenuSoldOut={handleSyncMenuSoldOut}
+            onBackToHome={() => setKioskScreen('home')}
+          />
+        )}
 
         <AdminPinModal
           open={pinModalOpen}

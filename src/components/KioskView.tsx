@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -53,6 +54,7 @@ interface KioskViewProps {
   ) => Promise<{ id: string; orderNumber: number }>;
   onRequestStaffAccess?: () => void;
   onSyncMenuSoldOut?: (menuId: string, soldOut: boolean) => void;
+  onBackToHome?: () => void;
 }
 
 function renderBadgeIcon(badgeId: string) {
@@ -69,6 +71,7 @@ export function KioskView({
   onSubmitOrder,
   onRequestStaffAccess,
   onSyncMenuSoldOut,
+  onBackToHome,
 }: KioskViewProps) {
   const [config, setConfig] = useState<KioskAdminConfig>(() => loadKioskConfig());
   const { timeLabel, temperatureLabel } = useLiveClockAndTemp();
@@ -292,6 +295,19 @@ export function KioskView({
             <Settings2 className="w-3.5 h-3.5 text-[#BFD4FD] shrink-0 hidden sm:block" />
           </button>
         </header>
+
+        {onBackToHome && (
+          <div className="px-1.5 pb-2">
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold tracking-tight transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+              처음 화면으로
+            </button>
+          </div>
+        )}
 
         {/* 2) Folder-style Category Tabs */}
         <nav
