@@ -1,18 +1,50 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Minus, Plus, RotateCcw, Trash2, UtensilsCrossed } from 'lucide-react';
+import { Check, Minus, Plus, Receipt, RotateCcw, Trash2, UtensilsCrossed } from 'lucide-react';
 import type { BoothOrder, CartItem, MenuItem, TeamId } from '../types';
 import {
   calculateCartTotals,
   formatOrderNumber,
   formatTickets,
   formatTimeKo,
+  getChecklistProgress,
   getStatusLabel,
   isConcessionOrderVisible,
   parseTableBadge,
+  pruneChecklistMap,
   syncCartWithLiveMenus,
+  toggleChecklistIndex,
   updateCartItemQty,
   upsertCartItem,
 } from '../utils/posLogic';
+
+const CHECKLIST_STORAGE_KEY = 'mgm_concession_receipt_checks_v1';
+
+function loadChecklistMap(): Record<string, number[]> {
+  try {
+    const raw = window.localStorage.getItem(CHECKLIST_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: Record<string, number[]> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (Array.isArray(val)) {
+        const nums = val.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0);
+        if (nums.length > 0) clean[key] = nums;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveChecklistMap(map: Record<string, number[]>): void {
+  try {
+    window.localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
 
 interface ConcessionPosViewProps {
   menus: MenuItem[];
@@ -40,6 +72,7 @@ export function ConcessionPosView({
   const [label, setLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [checkedMap, setCheckedMap] = useState<Record<string, number[]>>(() => loadChecklistMap());
 
   const concessionMenus = useMemo(() => menus.filter((m) => m.zone === 'concession'), [menus]);
   const totals = useMemo(() => calculateCartTotals(cart), [cart]);
@@ -51,6 +84,35 @@ export function ConcessionPosView({
   const pickupOrders = useMemo(() => {
     return orders.filter(isConcessionOrderVisible);
   }, [orders]);
+
+  // Persist receipt checklist state and prune removed orders once loaded
+  useEffect(() => {
+    saveChecklistMap(checkedMap);
+  }, [checkedMap]);
+
+  useEffect(() => {
+    if (orders.length === 0) return;
+    const activeIds = orders.map((o) => o.id);
+    setCheckedMap((prev) => {
+      const pruned = pruneChecklistMap(prev, activeIds);
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(pruned);
+      return prevKeys.length === nextKeys.length ? prev : pruned;
+    });
+  }, [orders]);
+
+  const handleToggleItemCheck = (orderId: string, itemIndex: number) => {
+    setCheckedMap((prev) => {
+      const current = prev[orderId] ?? [];
+      const nextIndices = toggleChecklistIndex(current, itemIndex);
+      if (nextIndices.length === 0) {
+        const copy = { ...prev };
+        delete copy[orderId];
+        return copy;
+      }
+      return { ...prev, [orderId]: nextIndices };
+    });
+  };
 
   const pendingPickupCount = useMemo(
     () => pickupOrders.filter((o) => !o.concessionReady).length,
@@ -336,111 +398,256 @@ export function ConcessionPosView({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
               {pickupOrders.map((order) => {
                 const concessionItems = order.items.filter((i) => i.zone === 'concession');
+                const checkedIndices = checkedMap[order.id] ?? [];
+                const progress = getChecklistProgress(checkedIndices, concessionItems.length);
+                const totalItemQty = concessionItems.reduce((sum, i) => sum + i.qty, 0);
+                const tableInfo = parseTableBadge(order.customerLabel);
+                const progressPct =
+                  progress.totalCount > 0
+                    ? Math.round((progress.checkedCount / progress.totalCount) * 100)
+                    : 0;
+
                 return (
                   <article
                     key={order.id}
-                    className={`rounded-2xl bg-white border p-5 flex flex-col justify-between ${
-                      order.concessionReady ? 'border-[#DCE5F5] opacity-85' : 'border-[#0B3AA4]'
+                    className={`relative flex flex-col justify-between bg-white rounded-t-2xl shadow-[0_8px_22px_rgba(0,32,96,0.08)] border-x-2 border-t-2 transition-all overflow-visible ${
+                      order.concessionReady
+                        ? 'border-[#CBD8EE] opacity-85'
+                        : progress.allChecked
+                        ? 'border-[#002060] shadow-[0_10px_26px_rgba(0,32,96,0.16)]'
+                        : 'border-[#0038A8]'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EBF0FA]">
-                        <div className="min-w-0">
-                          <p className="text-xs text-[#5B6D91] tabular-nums">
-                            {formatTimeKo(order.createdAt)} · {getStatusLabel(order.status)}
-                          </p>
-                          <div className="flex items-center gap-2.5 mt-1 flex-wrap">
-                            <h3 className="font-mono text-2xl font-extrabold text-[#0B3AA4] tabular-nums leading-none">
-                              {formatOrderNumber(order.orderNumber)}
-                            </h3>
-                            {(() => {
-                              const tableInfo = parseTableBadge(order.customerLabel);
-                              if (!tableInfo) return null;
-                              if (tableInfo.kind === 'table') {
-                                return (
-                                  <span
-                                    aria-label={tableInfo.label}
-                                    className="inline-flex items-baseline gap-1 px-3 py-1 rounded-xl bg-[#0038A8] text-white shadow-sm"
-                                  >
-                                    <span className="text-xl sm:text-2xl font-black leading-none tabular-nums">
-                                      {tableInfo.number}번
-                                    </span>
-                                    <span className="text-[10px] font-extrabold text-[#DCE6F7]">
-                                      테이블
-                                    </span>
-                                  </span>
-                                );
-                              }
-                              return (
-                                <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#EFF4FF] border border-[#BFD4FD] text-[#002060] text-sm font-extrabold">
-                                  {tableInfo.label}
-                                </span>
-                              );
-                            })()}
-                          </div>
+                    {/* Top Receipt Accent Bar */}
+                    <div
+                      className={`h-2 rounded-t-[13px] w-full ${
+                        order.concessionReady
+                          ? 'bg-[#16A34A]'
+                          : progress.allChecked
+                          ? 'bg-[#002060]'
+                          : 'bg-[#0038A8]'
+                      }`}
+                    />
+
+                    <div className="p-5 flex flex-col">
+                      {/* Receipt Header */}
+                      <div className="pb-3.5 border-b-2 border-dashed border-[#CBD8EE]">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold tracking-tight text-[#5B6D91]">
+                            <Receipt className="w-3.5 h-3.5 text-[#0038A8]" />
+                            매점 주문 영수증
+                          </span>
+                          <span
+                            className={`text-xs font-extrabold whitespace-nowrap px-2 py-0.5 rounded-md ${
+                              order.concessionReady
+                                ? 'bg-[#E8F7EE] text-[#16794C]'
+                                : progress.allChecked
+                                ? 'bg-[#EFF4FF] text-[#002060]'
+                                : 'bg-[#EFF4FF] text-[#0038A8]'
+                            }`}
+                          >
+                            {order.concessionReady
+                              ? '전달 완료'
+                              : progress.allChecked
+                              ? '전달 대기'
+                              : '준비 필요'}
+                          </span>
                         </div>
-                        <span
-                          className={`text-xs font-bold whitespace-nowrap ${
-                            order.concessionReady ? 'text-[#16794C]' : 'text-[#0B3AA4]'
-                          }`}
-                        >
-                          {order.concessionReady ? '전달 완료' : '준비 필요'}
-                        </span>
+
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <h3 className="font-mono text-3xl font-extrabold text-[#0038A8] tabular-nums leading-none">
+                            {formatOrderNumber(order.orderNumber)}
+                          </h3>
+                          {tableInfo && tableInfo.kind === 'table' && (
+                            <span
+                              aria-label={tableInfo.label}
+                              className="inline-flex items-baseline gap-1 px-3 py-1 rounded-xl bg-[#0038A8] text-white shadow-sm"
+                            >
+                              <span className="text-xl sm:text-2xl font-black leading-none tabular-nums">
+                                {tableInfo.number}번
+                              </span>
+                              <span className="text-[10px] font-extrabold text-[#DCE6F7]">
+                                테이블
+                              </span>
+                            </span>
+                          )}
+                          {tableInfo && tableInfo.kind !== 'table' && (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#EFF4FF] border border-[#BFD4FD] text-[#002060] text-sm font-extrabold">
+                              {tableInfo.label}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] font-semibold text-[#6B7DA0] tabular-nums mt-2 font-mono">
+                          {formatTimeKo(order.createdAt)} · {getStatusLabel(order.status)}
+                        </p>
                       </div>
 
-                      <ul className="py-3 space-y-2">
-                        {concessionItems.map((item, idx) => (
-                          <li
-                            key={`${order.id}_${idx}`}
-                            className="flex items-center justify-between text-sm"
-                          >
-                            <span className="font-semibold text-[#0F1D3A]">{item.name}</span>
-                            <span className="font-bold text-[#0B3AA4] tabular-nums">
-                              x{item.qty}
-                            </span>
-                          </li>
-                        ))}
+                      {/* Receipt Checklist Column Header */}
+                      <div className="flex items-center justify-between text-[11px] font-extrabold text-[#6B7DA0] pt-3 pb-1.5 px-1">
+                        <span>체크 / 메뉴명</span>
+                        <span>수량</span>
+                      </div>
+
+                      {/* Receipt Checklist Items */}
+                      <ul
+                        aria-label={`${formatOrderNumber(order.orderNumber)} 메뉴 체크리스트`}
+                        className="divide-y divide-dashed divide-[#E3EAF7] border-y border-dashed border-[#CBD8EE]"
+                      >
+                        {concessionItems.map((item, idx) => {
+                          const isChecked = checkedIndices.includes(idx);
+                          return (
+                            <li key={`${order.id}_${idx}`}>
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isChecked}
+                                onClick={() => handleToggleItemCheck(order.id, idx)}
+                                className={`w-full py-2.5 px-1.5 flex items-center justify-between gap-3 text-left transition-colors rounded-md ${
+                                  isChecked
+                                    ? 'bg-[#F4F8FF]/70 hover:bg-[#EAF1FF]'
+                                    : 'hover:bg-[#F8FAFF]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-3 min-w-0 flex-1">
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-6 h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                      isChecked
+                                        ? 'bg-[#0038A8] border-[#0038A8] text-white'
+                                        : 'bg-white border-[#8AA6DB]'
+                                    }`}
+                                  >
+                                    {isChecked && <Check className="w-4 h-4 stroke-[3]" />}
+                                  </span>
+                                  <span
+                                    className={`text-sm font-extrabold leading-snug break-keep transition-colors ${
+                                      isChecked
+                                        ? 'line-through text-[#7A8AA6]'
+                                        : 'text-[#0F1D3A]'
+                                    }`}
+                                  >
+                                    {item.name}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`font-mono text-sm font-extrabold tabular-nums shrink-0 ${
+                                    isChecked ? 'text-[#7A8AA6]' : 'text-[#0038A8]'
+                                  }`}
+                                >
+                                  x{item.qty}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
+
+                      {/* Receipt Summary & Progress */}
+                      <div className="pt-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-extrabold">
+                          <span className={progress.allChecked ? 'text-[#0038A8]' : 'text-[#4B5E82]'}>
+                            체크 진행{' '}
+                            <span className="font-mono tabular-nums">
+                              {progress.checkedCount} / {progress.totalCount}
+                            </span>
+                          </span>
+                          <span className="font-mono text-[#0F1D3A] tabular-nums">
+                            총 {totalItemQty}개
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#E8EEF9] overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-200 ${
+                              order.concessionReady
+                                ? 'bg-[#16A34A]'
+                                : progress.allChecked
+                                ? 'bg-[#002060]'
+                                : 'bg-[#0038A8]'
+                            }`}
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+
+                        {progress.allChecked && !order.concessionReady && (
+                          <p className="text-[11px] font-extrabold text-[#002060] bg-[#EFF4FF] border border-[#BFD4FD] rounded-lg px-2.5 py-1.5 text-center">
+                            모두 체크되었습니다 · 아래 [매점 전달 완료]를 눌러 주세요
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Manual Delivery Completion Action */}
+                      <div className="mt-4 pt-3 border-t-2 border-dashed border-[#CBD8EE] flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyOrder}
+                          onClick={() => void onToggleReady(order.id, !order.concessionReady)}
+                          className={`flex-1 h-12 rounded-xl text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm ${
+                            order.concessionReady
+                              ? 'bg-[#F4F7FC] text-[#33486E] hover:bg-[#E7EFFC] border border-[#DCE5F5]'
+                              : progress.allChecked
+                              ? 'bg-[#002060] text-white hover:bg-[#001540] ring-2 ring-[#0038A8]/25'
+                              : 'bg-[#0038A8] text-white hover:bg-[#002060]'
+                          }`}
+                        >
+                          <Check className="w-4 h-4 stroke-[2.8]" />
+                          <span>{order.concessionReady ? '준비 중으로' : '매점 전달 완료'}</span>
+                        </button>
+
+                        {confirmDeleteId === order.id ? (
+                          <button
+                            type="button"
+                            disabled={busyOrder}
+                            onClick={() => void handleDeleteSingle(order.id)}
+                            className="px-3 h-12 rounded-xl bg-[#B42318] hover:bg-[#912018] text-white text-xs font-extrabold whitespace-nowrap"
+                          >
+                            삭제 확인
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyOrder}
+                            aria-label={`${formatOrderNumber(order.orderNumber)} 매점 주문 삭제`}
+                            onClick={() => setConfirmDeleteId(order.id)}
+                            className="w-12 h-12 rounded-xl bg-[#F4F7FC] hover:bg-[#FCE8E8] text-[#4B5E82] hover:text-[#B42318] flex items-center justify-center transition-colors shrink-0 border border-[#E3EAF7]"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="mt-4 flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyOrder}
-                        onClick={() => void onToggleReady(order.id, !order.concessionReady)}
-                        className={`flex-1 h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                          order.concessionReady
-                            ? 'bg-[#F4F7FC] text-[#33486E] hover:bg-[#E7EFFC]'
-                            : 'bg-[#0B3AA4] text-white hover:bg-[#092D80]'
-                        }`}
+                    {/* Perforated Thermal Receipt Bottom Zigzag Edge */}
+                    <div
+                      aria-hidden="true"
+                      className="w-full h-2.5 overflow-hidden -mb-2.5 pointer-events-none"
+                    >
+                      <svg
+                        viewBox="0 0 240 10"
+                        preserveAspectRatio="none"
+                        className="w-full h-full block"
                       >
-                        <Check className="w-4 h-4" />
-                        <span>{order.concessionReady ? '준비 중으로' : '매점 전달 완료'}</span>
-                      </button>
-
-                      {confirmDeleteId === order.id ? (
-                        <button
-                          type="button"
-                          disabled={busyOrder}
-                          onClick={() => void handleDeleteSingle(order.id)}
-                          className="px-3 h-11 rounded-xl bg-[#B42318] hover:bg-[#912018] text-white text-xs font-bold whitespace-nowrap"
-                        >
-                          삭제 확인
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busyOrder}
-                          aria-label={`${formatOrderNumber(order.orderNumber)} 매점 주문 삭제`}
-                          onClick={() => setConfirmDeleteId(order.id)}
-                          className="w-11 h-11 rounded-xl bg-[#F4F7FC] hover:bg-[#FCE8E8] text-[#4B5E82] hover:text-[#B42318] flex items-center justify-center transition-colors shrink-0"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                        <path
+                          d="M0,-1 L240,-1 L240,0 L232,9.5 L224,0 L216,9.5 L208,0 L200,9.5 L192,0 L184,9.5 L176,0 L168,9.5 L160,0 L152,9.5 L144,0 L136,9.5 L128,0 L120,9.5 L112,0 L104,9.5 L96,0 L88,9.5 L80,0 L72,9.5 L64,0 L56,9.5 L48,0 L40,9.5 L32,0 L24,9.5 L16,0 L8,9.5 L0,0 Z"
+                          fill="#FFFFFF"
+                        />
+                        <path
+                          d="M0,0 L8,9.5 L16,0 L24,9.5 L32,0 L40,9.5 L48,0 L56,9.5 L64,0 L72,9.5 L80,0 L88,9.5 L96,0 L104,9.5 L112,0 L120,9.5 L128,0 L136,9.5 L144,0 L152,9.5 L160,0 L168,9.5 L176,0 L184,9.5 L192,0 L200,9.5 L208,0 L216,9.5 L224,0 L232,9.5 L240,0"
+                          fill="none"
+                          stroke={
+                            order.concessionReady
+                              ? '#CBD8EE'
+                              : progress.allChecked
+                              ? '#002060'
+                              : '#0038A8'
+                          }
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     </div>
                   </article>
                 );

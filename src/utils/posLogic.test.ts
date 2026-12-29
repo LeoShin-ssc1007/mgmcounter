@@ -367,4 +367,45 @@ test('formatSeatLabel and parseTableBadge format and recognize booth table numbe
   assert.equal(parseTableBadge('   '), null);
 });
 
+test('toggleChecklistIndex, getChecklistProgress, and pruneChecklistMap manage receipt checks safely', async () => {
+  const { toggleChecklistIndex, getChecklistProgress, pruneChecklistMap } = await import('./posLogic.ts');
 
+  let checked: number[] = [];
+  checked = toggleChecklistIndex(checked, 1);
+  assert.deepEqual(checked, [1]);
+  assert.deepEqual(getChecklistProgress(checked, 2), {
+    checkedCount: 1,
+    totalCount: 2,
+    allChecked: false,
+  });
+
+  checked = toggleChecklistIndex(checked, 0);
+  assert.deepEqual(checked, [0, 1]);
+  assert.deepEqual(getChecklistProgress(checked, 2), {
+    checkedCount: 2,
+    totalCount: 2,
+    allChecked: true,
+  });
+
+  // Uncheck item 1 stays accurate
+  checked = toggleChecklistIndex(checked, 1);
+  assert.deepEqual(checked, [0]);
+
+  // Invalid / out-of-range indices are ignored
+  assert.deepEqual(getChecklistProgress([0, 99, -1, 0], 2), {
+    checkedCount: 1,
+    totalCount: 2,
+    allChecked: false,
+  });
+  assert.deepEqual(getChecklistProgress([], 0), {
+    checkedCount: 0,
+    totalCount: 0,
+    allChecked: false,
+  });
+
+  // Pruning keeps only active order IDs with non-empty checks
+  assert.deepEqual(
+    pruneChecklistMap({ o1: [0], o2: [], o3: [1, 2] }, ['o1', 'o2']),
+    { o1: [0] }
+  );
+});

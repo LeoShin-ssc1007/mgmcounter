@@ -361,4 +361,49 @@ export function parseTableBadge(customerLabel: string | undefined | null): Table
   return { kind: 'custom', label: trimmed };
 }
 
+export function toggleChecklistIndex(
+  currentIndices: number[],
+  index: number
+): number[] {
+  if (!Number.isInteger(index) || index < 0) return currentIndices;
+  const set = new Set(currentIndices);
+  if (set.has(index)) {
+    set.delete(index);
+  } else {
+    set.add(index);
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
 
+export function getChecklistProgress(
+  checkedIndices: number[],
+  totalItems: number
+): { checkedCount: number; totalCount: number; allChecked: boolean } {
+  const safeTotal = Math.max(0, Math.floor(totalItems));
+  if (safeTotal === 0) {
+    return { checkedCount: 0, totalCount: 0, allChecked: false };
+  }
+  const uniqueValid = new Set(
+    checkedIndices.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < safeTotal)
+  );
+  const checkedCount = uniqueValid.size;
+  return {
+    checkedCount,
+    totalCount: safeTotal,
+    allChecked: checkedCount === safeTotal,
+  };
+}
+
+export function pruneChecklistMap(
+  map: Record<string, number[]>,
+  activeOrderIds: string[]
+): Record<string, number[]> {
+  const activeSet = new Set(activeOrderIds);
+  const next: Record<string, number[]> = {};
+  for (const [orderId, indices] of Object.entries(map)) {
+    if (activeSet.has(orderId) && Array.isArray(indices) && indices.length > 0) {
+      next[orderId] = indices;
+    }
+  }
+  return next;
+}
