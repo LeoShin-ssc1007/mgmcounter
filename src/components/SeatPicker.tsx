@@ -1,9 +1,16 @@
-import { Check, ShoppingBag, Store } from 'lucide-react';
-import { formatSeatLabel, type SeatNumber, type SeatSelection } from '../utils/posLogic';
+import { Check, Lock, ShoppingBag, Store } from 'lucide-react';
+import type { TableState } from '../types';
+import {
+  formatSeatLabel,
+  isTableOccupied,
+  type SeatNumber,
+  type SeatSelection,
+} from '../utils/posLogic';
 
 interface SeatPickerProps {
   value: SeatSelection;
   onChange: (seat: SeatSelection) => void;
+  occupiedTables?: Map<SeatNumber, TableState>;
 }
 
 /**
@@ -11,19 +18,27 @@ interface SeatPickerProps {
  *   Left column (top → bottom):   3, 2, 1
  *   Right column (staggered):     5 (between 3 & 2), 4 (between 2 & 1), 카운터 (bottom-right)
  */
-export function SeatPicker({ value, onChange }: SeatPickerProps) {
+export function SeatPicker({ value, onChange, occupiedTables }: SeatPickerProps) {
   const renderTable = (num: SeatNumber) => {
-    const selected = value === num;
+    const occupied = isTableOccupied(occupiedTables, num);
+    const selected = !occupied && value === num;
+
     return (
       <button
         type="button"
-        onClick={() => onChange(num)}
+        disabled={occupied}
+        onClick={() => {
+          if (!occupied) onChange(num);
+        }}
         aria-pressed={selected}
-        aria-label={`${num}번 테이블 선택`}
-        className={`relative w-full h-16 sm:h-[70px] rounded-2xl border-2 flex flex-col items-center justify-center transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#0038A8]/25 ${
-          selected
-            ? 'bg-[#0038A8] border-[#002060] text-white shadow-[0_8px_18px_rgba(0,56,168,0.3)]'
-            : 'bg-white border-[#BFD4FD] hover:border-[#0038A8] text-[#002060] shadow-[0_3px_8px_rgba(0,32,96,0.06)]'
+        aria-disabled={occupied}
+        aria-label={occupied ? `${num}번 테이블 사용 중 (선택 불가)` : `${num}번 테이블 선택`}
+        className={`relative w-full h-[72px] sm:h-[78px] rounded-2xl border-2 flex flex-col items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#0038A8]/25 ${
+          occupied
+            ? 'bg-[#E9EEF7] border-[#CBD5E1] text-[#64748B] cursor-not-allowed'
+            : selected
+            ? 'bg-[#0038A8] border-[#002060] text-white shadow-[0_8px_18px_rgba(0,56,168,0.3)] active:scale-[0.97]'
+            : 'bg-white border-[#BFD4FD] hover:border-[#0038A8] text-[#002060] shadow-[0_3px_8px_rgba(0,32,96,0.06)] active:scale-[0.97]'
         }`}
       >
         {selected && (
@@ -31,15 +46,27 @@ export function SeatPicker({ value, onChange }: SeatPickerProps) {
             <Check className="w-3 h-3 stroke-[3]" />
           </span>
         )}
+        {occupied && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#CBD5E1] text-[#475569] flex items-center justify-center"
+          >
+            <Lock className="w-3 h-3 stroke-[2.5]" />
+          </span>
+        )}
         <span className="text-2xl sm:text-[26px] font-black leading-none tabular-nums">
           {num}
         </span>
         <span
-          className={`text-[10px] font-extrabold mt-0.5 leading-none ${
-            selected ? 'text-[#DCE6F7]' : 'text-[#5C7099]'
+          className={`text-[10px] font-extrabold mt-1 leading-none ${
+            occupied
+              ? 'text-[#64748B]'
+              : selected
+              ? 'text-[#DCE6F7]'
+              : 'text-[#16794C]'
           }`}
         >
-          번 테이블
+          {occupied ? '사용 중' : selected ? '선택됨' : '빈 테이블'}
         </span>
       </button>
     );
@@ -47,7 +74,7 @@ export function SeatPicker({ value, onChange }: SeatPickerProps) {
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs font-extrabold text-[#002060]">
           좌석 선택 (배치도에서 자리를 눌러 주세요)
         </span>
@@ -57,6 +84,22 @@ export function SeatPicker({ value, onChange }: SeatPickerProps) {
           }`}
         >
           {value !== null ? `선택: ${formatSeatLabel(value)}` : '미선택'}
+        </span>
+      </div>
+
+      {/* Compact availability legend */}
+      <div className="flex items-center gap-3 text-[11px] font-bold text-[#5C7099]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded bg-white border-2 border-[#BFD4FD]" aria-hidden="true" />
+          빈 테이블
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded bg-[#0038A8] border border-[#002060]" aria-hidden="true" />
+          내 선택
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded bg-[#E9EEF7] border-2 border-[#CBD5E1]" aria-hidden="true" />
+          사용 중 (선택 불가)
         </span>
       </div>
 
@@ -89,7 +132,7 @@ export function SeatPicker({ value, onChange }: SeatPickerProps) {
             {renderTable(4)}
             <div
               aria-label="카운터 위치"
-              className="w-full h-16 sm:h-[70px] rounded-2xl bg-[#002060] text-white border-2 border-[#001540] flex items-center justify-center gap-1.5 shadow-sm"
+              className="w-full h-[72px] sm:h-[78px] rounded-2xl bg-[#002060] text-white border-2 border-[#001540] flex items-center justify-center gap-1.5 shadow-sm"
             >
               <Store className="w-4 h-4 text-[#93C5FD] shrink-0" />
               <span className="text-base sm:text-lg font-extrabold tracking-tight">카운터</span>

@@ -95,7 +95,6 @@ export function KioskView({
   const [activeCategory, setActiveCategory] = useState<KioskCategory>('전체');
   const [page, setPage] = useState(1);
 
-  // Modals
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [optionTargetMenu, setOptionTargetMenu] = useState<KioskMenuItem | null>(null);
 
@@ -112,7 +111,6 @@ export function KioskView({
 
   const mergedMenus = useMemo(() => mergeKioskMenus(menus, config), [menus, config]);
 
-  // Keep shared concession cart synced with any edited names/tickets or newly sold-out items
   useEffect(() => {
     if (concessionCart.length === 0) return;
     onSyncConcessionMenus(mergedMenus);
@@ -157,28 +155,33 @@ export function KioskView({
   );
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-b from-[#002F87] via-[#0038A8] to-[#0044CC] flex flex-col items-center justify-between">
-      {/* Centered Vertical Kiosk Shell (max-w-[640px] on desktop, full width on mobile/tablet) */}
-      <div className="w-full max-w-[640px] flex-1 flex flex-col px-2.5 sm:px-4 pt-3 pb-3 gap-0">
+    <div className="h-dvh w-full overflow-hidden bg-[#F2F4F6] text-[#191F28] flex flex-col">
+      <div className="w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col px-2.5 sm:px-5 pt-2.5 sm:pt-3.5 pb-2.5 sm:pb-3.5 gap-2">
         {/* 1) Top Header */}
-        <header className="flex items-center justify-between gap-3 px-2 sm:px-3 pt-1 pb-3 text-white">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="shrink-0 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={handleHomeLogoTap}
               aria-label="집 모양 홈 아이콘"
-              className="w-10 h-10 rounded-2xl bg-white hover:bg-[#EFF4FF] active:scale-95 text-[#0038A8] flex items-center justify-center shadow-[0_4px_12px_rgba(0,21,64,0.28)] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#3182F6] hover:bg-[#1B64DA] active:scale-95 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(49,130,246,0.25)] transition-all shrink-0"
             >
-              <Home className="w-5 h-5 stroke-[2.5]" />
+              <Home className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
             </button>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-none text-white">
-                매점 키오스크
-              </h1>
-              <p className="text-[11px] font-bold text-[#DCE6F7] tracking-tight mt-0.5">
-                MGM 3-9 티켓 전용 셀프 주문
-              </p>
-            </div>
+            {onBackToHome && (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                aria-label="처음 화면으로"
+                className="h-9 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#E5E8EB] text-[#4E5968] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span className="hidden sm:inline">처음</span>
+              </button>
+            )}
+            <h1 className="text-base sm:text-xl font-extrabold tracking-tight leading-none text-[#191F28] whitespace-nowrap">
+              매점 키오스크
+            </h1>
           </div>
 
           <button
@@ -186,38 +189,21 @@ export function KioskView({
             onClick={() => setAdminModalOpen(true)}
             aria-label={`현재 시각 ${timeLabel}, 현재 온도 ${temperatureLabel}, 매점 관리자 설정 열기`}
             title="클릭하여 뱃지 · 품절 · 메뉴 관리"
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#002060]/85 hover:bg-[#001540] border border-white/20 text-white text-xs sm:text-sm font-extrabold tabular-nums tracking-tight shadow-sm transition-colors shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#E5E8EB] text-[#191F28] text-xs font-bold tabular-nums transition-colors shrink-0 whitespace-nowrap"
           >
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
-              <span>{timeLabel}</span>
-            </span>
-            <span aria-hidden="true" className="w-px h-3 bg-white/25 shrink-0" />
-            <span className="inline-flex items-center gap-0.5">
-              <Thermometer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
-              <span>{temperatureLabel}</span>
-            </span>
-            <Settings2 className="w-3.5 h-3.5 text-[#BFD4FD] shrink-0 hidden sm:block" />
+            <Clock className="w-3.5 h-3.5 text-[#3182F6] shrink-0" />
+            <span>{timeLabel}</span>
+            <span aria-hidden="true" className="w-px h-3 bg-[#E5E8EB]" />
+            <Thermometer className="w-3.5 h-3.5 text-[#3182F6] shrink-0" />
+            <span>{temperatureLabel}</span>
+            <Settings2 className="w-3.5 h-3.5 text-[#8B95A1] shrink-0 hidden sm:block" />
           </button>
         </header>
 
-        {onBackToHome && (
-          <div className="px-1.5 pb-2">
-            <button
-              type="button"
-              onClick={onBackToHome}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold tracking-tight transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
-              처음 화면으로
-            </button>
-          </div>
-        )}
-
-        {/* 2) Folder-style Category Tabs */}
+        {/* 2) Segmented Category Bar */}
         <nav
           aria-label="메뉴 카테고리"
-          className="grid grid-cols-5 gap-1 px-0.5 relative z-10"
+          className="shrink-0 grid grid-cols-5 sm:inline-flex sm:self-start p-1 rounded-2xl bg-[#E5E8EB]/80 gap-1"
         >
           {KIOSK_CATEGORIES.map((cat) => {
             const active = activeCategory === cat;
@@ -229,10 +215,10 @@ export function KioskView({
                   setActiveCategory(cat);
                   setPage(1);
                 }}
-                className={`h-11 sm:h-12 text-xs sm:text-sm font-extrabold tracking-tight transition-all rounded-t-2xl ${
+                className={`h-8 sm:h-9 sm:px-5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
                   active
-                    ? 'bg-white text-[#0038A8] -mb-[2px] pb-[2px] shadow-[0_-4px_12px_rgba(0,21,64,0.08)]'
-                    : 'bg-[#DCE6F7] text-[#5C7099] hover:text-[#0038A8] hover:bg-[#E8EFFB] mt-1'
+                    ? 'bg-white text-[#191F28] shadow-[0_2px_8px_rgba(25,31,40,0.08)]'
+                    : 'text-[#6B7684] hover:text-[#191F28]'
                 }`}
               >
                 {cat}
@@ -241,58 +227,30 @@ export function KioskView({
           })}
         </nav>
 
-        {/* 3) Main Menu Grid Area (White Rounded Container) */}
+        {/* 3) Main White Menu Surface */}
         <section
           aria-label="메뉴 목록"
-          className={`relative bg-white px-5 sm:px-8 pt-4 pb-3.5 shadow-[0_10px_30px_rgba(0,21,64,0.22)] flex-1 flex flex-col justify-between min-h-[430px] sm:min-h-[490px] ${
-            activeCategory === '전체'
-              ? 'rounded-b-3xl rounded-tr-3xl'
-              : activeCategory === '세트'
-              ? 'rounded-b-3xl rounded-tl-3xl'
-              : 'rounded-3xl'
-          }`}
+          className="relative flex-1 min-h-0 bg-white rounded-3xl border border-[#E5E8EB] shadow-[0_6px_24px_rgba(25,31,40,0.04)] px-2.5 sm:px-5 pt-2.5 sm:pt-4 pb-2 sm:pb-3 flex flex-col justify-between overflow-hidden"
         >
-          {/* Left Outer Arrow */}
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            aria-label="이전 페이지"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="hidden sm:flex absolute left-1.5 top-1/2 -translate-y-1/2 z-10 w-6 h-12 rounded-lg bg-[#0038A8] hover:bg-[#002060] disabled:bg-[#DCE6F7] disabled:text-[#94A3B8] text-white items-center justify-center shadow-sm transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4 stroke-[3]" />
-          </button>
-
-          {/* Right Outer Arrow */}
-          <button
-            type="button"
-            disabled={safePage >= totalPages}
-            aria-label="다음 페이지"
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="hidden sm:flex absolute right-1.5 top-1/2 -translate-y-1/2 z-10 w-6 h-12 rounded-lg bg-[#0038A8] hover:bg-[#002060] disabled:bg-[#DCE6F7] disabled:text-[#94A3B8] text-white items-center justify-center shadow-sm transition-colors"
-          >
-            <ChevronRight className="w-4 h-4 stroke-[3]" />
-          </button>
-
-          {/* 4×3 Menu Grid */}
+          {/* Grid Area */}
           {loading && mergedMenus.length === 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1">
-              {Array.from({ length: 8 }).map((_, i) => (
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 flex-1">
+              {Array.from({ length: 12 }).map((_, i) => (
                 <div
                   key={i}
-                  className="rounded-2xl border border-[#DCE6F7] bg-[#F8FAFE] h-36 animate-pulse"
+                  className="rounded-2xl border border-[#F2F4F6] bg-[#F9FAFB] animate-pulse"
                 />
               ))}
             </div>
           ) : pageItems.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
-              <p className="text-base font-extrabold text-[#002060]">등록된 메뉴가 없습니다</p>
-              <p className="text-xs font-bold text-[#5C7099] mt-1">
+            <div className="flex-1 flex flex-col items-center justify-center text-center">
+              <p className="text-base font-extrabold text-[#191F28]">등록된 메뉴가 없습니다</p>
+              <p className="text-xs font-medium text-[#6B7684] mt-1">
                 우측 상단 시계 · 온도 설정 버튼에서 새 메뉴를 추가해 보세요.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 content-start">
+            <div className="flex-1 min-h-0 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 lg:grid-rows-2 gap-1.5 sm:gap-2.5 overflow-y-auto lg:overflow-hidden kiosk-scroll content-stretch">
               {pageItems.map((menu) => {
                 const selectedQty = selectedQtyByMenuId.get(menu.id) ?? 0;
                 const isSelected = selectedQty > 0 && !menu.soldOut;
@@ -304,22 +262,22 @@ export function KioskView({
                     type="button"
                     disabled={menu.soldOut}
                     onClick={() => handleCardClick(menu)}
-                    className={`relative rounded-2xl px-2 pt-7 pb-2.5 flex flex-col items-center justify-between min-h-[148px] sm:min-h-[152px] text-center transition-all overflow-hidden border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0038A8] ${
+                    className={`relative rounded-2xl px-1.5 sm:px-2.5 pt-5 sm:pt-7 pb-1.5 sm:pb-2.5 flex flex-col items-center justify-between text-center transition-all overflow-hidden border min-h-[104px] sm:min-h-[132px] lg:min-h-0 ${
                       menu.soldOut
-                        ? 'bg-[#F8FAFC] border-[#CBD5E1] cursor-not-allowed'
+                        ? 'bg-[#F9FAFB] border-[#E5E8EB] cursor-not-allowed'
                         : isSelected
-                        ? 'bg-[#0038A8] border-[#0038A8] text-white shadow-[0_6px_16px_rgba(0,56,168,0.32)] scale-[1.01]'
-                        : 'bg-white border-[#E5ECF8] hover:border-[#0038A8] shadow-[0_3px_10px_rgba(0,32,96,0.08)]'
+                        ? 'bg-[#3182F6] border-[#3182F6] text-white shadow-[0_6px_16px_rgba(49,130,246,0.28)]'
+                        : 'bg-[#F9FAFB] hover:bg-white border-[#ECEFF2] hover:border-[#3182F6]'
                     }`}
                   >
-                    {/* Multi-Badges Stack (top-left) */}
+                    {/* Badges */}
                     {menu.badges.length > 0 && (
                       <div
-                        className={`absolute top-1.5 left-1.5 flex flex-wrap items-start gap-1 z-10 pointer-events-none ${
-                          isSelected ? 'right-7' : 'right-1.5'
+                        className={`absolute top-1 left-1 sm:top-1.5 sm:left-1.5 flex flex-wrap items-start gap-0.5 z-10 pointer-events-none ${
+                          isSelected ? 'right-6' : 'right-1'
                         }`}
                       >
-                        {menu.badges.map((badgeId) => {
+                        {menu.badges.slice(0, 2).map((badgeId) => {
                           const def = badgeLookup.get(badgeId);
                           if (!def) return null;
                           return (
@@ -329,7 +287,7 @@ export function KioskView({
                                 backgroundColor: def.bgColor,
                                 color: def.textColor ?? '#FFFFFF',
                               }}
-                              className="inline-flex items-center gap-0.5 px-1.5 py-[2px] rounded-[5px] text-[8.5px] font-extrabold leading-none tracking-tight shadow-xs whitespace-nowrap"
+                              className="inline-flex items-center gap-0.5 px-1 sm:px-1.5 py-[2px] rounded text-[7.5px] sm:text-[8.5px] font-bold leading-none whitespace-nowrap"
                             >
                               {renderBadgeIcon(def.id)}
                               {def.label}
@@ -339,67 +297,65 @@ export function KioskView({
                       </div>
                     )}
 
-                    {/* Selected quantity corner tag */}
+                    {/* Selected qty */}
                     {isSelected && (
-                      <span className="absolute top-1.5 right-1.5 min-w-5 h-5 px-1 rounded-full bg-white text-[#0038A8] text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow-sm z-10">
+                      <span className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 min-w-[18px] h-[18px] sm:min-w-5 sm:h-5 px-1 rounded-full bg-white text-[#3182F6] text-[9px] sm:text-[10px] font-extrabold tabular-nums flex items-center justify-center z-10">
                         ×{selectedQty}
                       </span>
                     )}
 
-                    {/* Illustration */}
-                    <div className={`my-0.5 transition-opacity ${menu.soldOut ? 'opacity-40' : ''}`}>
+                    {/* Product Image */}
+                    <div className={`transition-opacity my-auto ${menu.soldOut ? 'opacity-40' : ''}`}>
                       <MenuIllustration
                         menuId={menu.id}
                         name={menu.name}
                         category={menu.category}
                         selected={isSelected}
-                        className="w-16 h-16 sm:w-[68px] sm:h-[68px]"
+                        className="w-12 h-12 sm:w-20 sm:h-20 lg:w-[116px] lg:h-[116px]"
                       />
                     </div>
 
-                    {/* Menu Name (max 2 lines) */}
-                    <h2
-                      className={`text-[11px] sm:text-[11.5px] font-extrabold tracking-tight leading-[1.24] line-clamp-2 break-keep w-full px-0.5 ${
-                        menu.soldOut
-                          ? 'text-[#64748B]'
-                          : isSelected
-                          ? 'text-white'
-                          : 'text-[#0F1D3A]'
-                      }`}
-                    >
-                      {menu.name}
-                    </h2>
-
-                    {/* Price in Tickets */}
-                    <div className="mt-1 flex items-center justify-center gap-1">
-                      <span
-                        className={`text-[11px] sm:text-xs font-extrabold tabular-nums tracking-tight ${
+                    {/* Name & Ticket Price */}
+                    <div className="w-full mt-1">
+                      <h2
+                        className={`text-[10px] sm:text-xs font-bold tracking-tight leading-[1.2] line-clamp-2 break-keep ${
                           menu.soldOut
-                            ? 'text-[#94A3B8]'
+                            ? 'text-[#8B95A1]'
                             : isSelected
                             ? 'text-white'
-                            : 'text-[#0038A8]'
+                            : 'text-[#191F28]'
                         }`}
                       >
-                        티켓 {formatTickets(menu.ticketCount)}
-                      </span>
-                      {hasOptions && !menu.soldOut && (
+                        {menu.name}
+                      </h2>
+
+                      <div className="mt-0.5 flex items-center justify-center gap-1">
                         <span
-                          className={`text-[9px] font-extrabold ${
-                            isSelected ? 'text-[#DCE6F7]' : 'text-[#5C7099]'
+                          className={`text-[10px] sm:text-xs font-extrabold tabular-nums ${
+                            menu.soldOut
+                              ? 'text-[#B0B8C1]'
+                              : isSelected
+                              ? 'text-white'
+                              : 'text-[#3182F6]'
                           }`}
                         >
-                          ·옵션
+                          티켓 {formatTickets(menu.ticketCount)}
                         </span>
-                      )}
+                        {hasOptions && !menu.soldOut && (
+                          <span
+                            className={`hidden sm:inline text-[9px] font-semibold ${
+                              isSelected ? 'text-[#DCEBFF]' : 'text-[#8B95A1]'
+                            }`}
+                          >
+                            ·옵션
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    {/* SOLD OUT Center Horizontal Navy Band */}
                     {menu.soldOut && (
-                      <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-20 bg-[#001A4D]/88 py-1.5 text-center shadow-sm">
-                        <span className="text-[11px] font-extrabold tracking-tight text-white">
-                          품 절 (SOLD OUT)
-                        </span>
+                      <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-20 bg-[#191F28]/80 py-1 text-center">
+                        <span className="text-[10px] font-bold text-white">품절</span>
                       </div>
                     )}
                   </button>
@@ -408,15 +364,17 @@ export function KioskView({
             </div>
           )}
 
-          {/* Bottom Central Pagination */}
-          <div className="mt-3 pt-2.5 border-t border-[#EDF2FA] flex items-center justify-center gap-1.5">
+          {/* Pagination */}
+          <div className="shrink-0 mt-2 pt-2 border-t border-[#F2F4F6] flex items-center justify-center gap-1.5">
             <button
               type="button"
               disabled={safePage <= 1}
+              aria-label="이전 페이지"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-2.5 h-7 rounded-lg bg-[#EFF4FF] hover:bg-[#DCE6F7] disabled:opacity-40 text-[11px] font-extrabold text-[#0038A8] transition-colors"
+              className="h-7 px-2.5 rounded-lg bg-[#F2F4F6] hover:bg-[#E5E8EB] disabled:opacity-35 text-[11px] font-bold text-[#4E5968] inline-flex items-center gap-0.5 transition-colors"
             >
-              이전
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>이전</span>
             </button>
             {pageNumbers.map((num) => (
               <button
@@ -426,8 +384,8 @@ export function KioskView({
                 onClick={() => setPage(num)}
                 className={`w-7 h-7 rounded-lg text-xs font-extrabold tabular-nums transition-colors ${
                   num === safePage
-                    ? 'bg-[#0038A8] text-white shadow-sm'
-                    : 'bg-white border border-[#DCE6F7] text-[#0038A8] hover:border-[#0038A8]'
+                    ? 'bg-[#3182F6] text-white'
+                    : 'bg-white border border-[#E5E8EB] text-[#6B7684] hover:border-[#3182F6]'
                 }`}
               >
                 {num}
@@ -436,19 +394,21 @@ export function KioskView({
             <button
               type="button"
               disabled={safePage >= totalPages}
+              aria-label="다음 페이지"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-2.5 h-7 rounded-lg bg-[#EFF4FF] hover:bg-[#DCE6F7] disabled:opacity-40 text-[11px] font-extrabold text-[#0038A8] transition-colors"
+              className="h-7 px-2.5 rounded-lg bg-[#F2F4F6] hover:bg-[#E5E8EB] disabled:opacity-35 text-[11px] font-bold text-[#4E5968] inline-flex items-center gap-0.5 transition-colors"
             >
-              다음
+              <span>다음</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </section>
 
-        {/* 4) Bottom Shared '선택 메뉴' Cart Panel */}
+        {/* 4) Compact Shared Cart */}
         <SharedCartStrip
           passCart={passCart}
           concessionCart={concessionCart}
-          emptyMessage="위 메뉴 카드를 눌러 담아 주세요"
+          emptyMessage="메뉴를 눌러 담아 주세요"
           onUpdatePassQty={onUpdatePassQty}
           onUpdateConcessionQty={onUpdateConcessionQty}
           onRemoveConcession={onRemoveConcession}
@@ -471,7 +431,7 @@ export function KioskView({
         />
       )}
 
-      {/* Kiosk Admin Settings Modal (opened via clock/temp badge) */}
+      {/* Kiosk Admin Settings Modal */}
       <KioskAdminModal
         open={adminModalOpen}
         menus={mergedMenus}

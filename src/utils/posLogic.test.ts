@@ -409,3 +409,136 @@ test('toggleChecklistIndex, getChecklistProgress, and pruneChecklistMap manage r
     { o1: [0] }
   );
 });
+
+test('tableDocId, buildTableOccupancyMap, isTableOccupied, and getTableStatusLabel handle table states', async () => {
+  const {
+    tableDocId,
+    buildTableOccupancyMap,
+    isTableOccupied,
+    getTableStatusLabel,
+  } = await import('./posLogic.ts');
+
+  assert.equal(tableDocId(1), 'table_1');
+  assert.equal(tableDocId(5), 'table_5');
+
+  const map = buildTableOccupancyMap([
+    { tableNumber: 3, occupied: true, orderNumber: 51, updatedAt: 1000 },
+    { tableNumber: 4, occupied: false, orderNumber: 0, updatedAt: 2000 },
+  ]);
+
+  assert.equal(isTableOccupied(map, 3), true);
+  assert.equal(isTableOccupied(map, 4), false);
+  assert.equal(isTableOccupied(map, 1), false);
+  assert.equal(getTableStatusLabel(map.get(3)), '사용 중');
+  assert.equal(getTableStatusLabel(map.get(4)), '빈 테이블');
+  assert.equal(getTableStatusLabel(undefined), '빈 테이블');
+});
+
+test('calculateFinalSettlement computes top menus, ties, ticket totals, and concession delivered count', async () => {
+  const { calculateFinalSettlement } = await import('./posLogic.ts');
+
+  const empty = calculateFinalSettlement([], { team1Tickets: 0, team2Tickets: 0 });
+  assert.equal(empty.topMenu, null);
+  assert.deepEqual(empty.tiedTopNames, []);
+  assert.equal(empty.totalTickets, 0);
+  assert.equal(empty.concessionDeliveredItems, 0);
+  assert.equal(empty.concessionDeliveredOrders, 0);
+
+  const sampleOrders = [
+    {
+      id: 'o1',
+      orderNumber: 1,
+      source: 'kiosk' as const,
+      status: 'completed' as const,
+      customerLabel: '1번 테이블',
+      items: [
+        { menuId: 'm1', name: '청포도에이드', zone: 'concession' as const, price: 0, ticketCount: 1, qty: 2 },
+        { menuId: 'p1', name: '이용권 2장', zone: 'counter' as const, price: 0, ticketCount: 2, qty: 1 },
+      ],
+      hasCounter: true,
+      hasConcession: true,
+      totalAmount: 0,
+      totalTickets: 4,
+      team: 'team1' as const,
+      visitorCount: 2,
+      concessionReady: true,
+      sentToConcession: true,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'o2',
+      orderNumber: 2,
+      source: 'kiosk' as const,
+      status: 'completed' as const,
+      customerLabel: '2번 테이블',
+      items: [
+        { menuId: 'm2', name: '김볶밥', zone: 'concession' as const, price: 0, ticketCount: 1, qty: 2 },
+        { menuId: 'm1', name: '청포도에이드', zone: 'concession' as const, price: 0, ticketCount: 1, qty: 1 },
+      ],
+      hasCounter: false,
+      hasConcession: true,
+      totalAmount: 0,
+      totalTickets: 3,
+      team: 'team2' as const,
+      visitorCount: 3,
+      concessionReady: false,
+      sentToConcession: true,
+      createdAt: 2,
+      updatedAt: 2,
+    },
+    {
+      id: 'o3',
+      orderNumber: 3,
+      source: 'kiosk' as const,
+      status: 'cancelled' as const,
+      customerLabel: '3번 테이블',
+      items: [
+        { menuId: 'm2', name: '김볶밥', zone: 'concession' as const, price: 0, ticketCount: 1, qty: 10 },
+      ],
+      hasCounter: false,
+      hasConcession: true,
+      totalAmount: 0,
+      totalTickets: 10,
+      team: 'none' as const,
+      concessionReady: true,
+      sentToConcession: true,
+      createdAt: 3,
+      updatedAt: 3,
+    },
+    {
+      id: 'o4',
+      orderNumber: 4,
+      source: 'concession' as const,
+      status: 'completed' as const,
+      customerLabel: '',
+      items: [
+        { menuId: 'm2', name: '김볶밥', zone: 'concession' as const, price: 0, ticketCount: 1, qty: 1 },
+      ],
+      hasCounter: false,
+      hasConcession: true,
+      totalAmount: 0,
+      totalTickets: 1,
+      team: 'team2' as const,
+      visitorCount: 1,
+      concessionReady: true,
+      sentToConcession: true,
+      createdAt: 4,
+      updatedAt: 4,
+    },
+  ];
+
+  const report = calculateFinalSettlement(sampleOrders, { team1Tickets: 12, team2Tickets: 8 });
+  assert.equal(report.totalTickets, 20);
+  assert.equal(report.team1Tickets, 12);
+  assert.equal(report.team2Tickets, 8);
+  assert.equal(report.completedOrderCount, 3);
+  assert.equal(report.totalVisitors, 6);
+  // o1 (2 items) + o4 (1 item) delivered; o2 not ready; o3 cancelled
+  assert.equal(report.concessionDeliveredItems, 3);
+  assert.equal(report.concessionDeliveredOrders, 2);
+  // 청포도에이드=3, 김볶밥=3 => tie!
+  assert.equal(report.topMenu?.qty, 3);
+  assert.deepEqual(report.tiedTopNames, ['김볶밥', '청포도에이드']);
+});
+

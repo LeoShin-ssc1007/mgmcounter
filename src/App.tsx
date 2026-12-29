@@ -23,17 +23,31 @@ import {
   deleteOrder,
   ensureInitialBoothData,
   resetTeamTickets,
+  releaseTableIfMatchesOrder,
   saveMenuSortOrders,
   sendOrderToConcession,
+  setTableOccupied,
+  clearTableState,
   subscribeBoothStats,
   subscribeMenus,
   subscribeOrders,
+  subscribeTableStates,
   subscribeTicketLogs,
+  TableOccupiedError,
   toggleConcessionReady,
   toggleMenuSoldOut,
   updateMenuItem,
 } from './services/boothService';
-import type { AppMode, BoothOrder, BoothStats, CartItem, MenuItem, TeamId, TicketLog } from './types';
+import type {
+  AppMode,
+  BoothOrder,
+  BoothStats,
+  CartItem,
+  MenuItem,
+  TableState,
+  TeamId,
+  TicketLog,
+} from './types';
 import { makeCartLineKey, type KioskMenuItem } from './utils/kioskConfig';
 import {
   buildPassCartKey,
@@ -43,9 +57,13 @@ import {
   type PassItemDef,
 } from './utils/passConfig';
 import {
+  buildTableOccupancyMap,
   FIELD_LIMITS,
   formatSeatLabel,
+  isTableOccupied,
+  parseTableBadge,
   summarizeOrdersByChannel,
+  type SeatNumber,
   type SeatSelection,
 } from './utils/posLogic';
 
@@ -61,10 +79,12 @@ function BoothApp() {
   const [passCart, setPassCart] = useState<PassCartEntry[]>([]);
   const [concessionCart, setConcessionCart] = useState<CartItem[]>([]);
   const [selectedSeat, setSelectedSeat] = useState<SeatSelection>(null);
+  const [seatConflictNotice, setSeatConflictNotice] = useState('');
   const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderError, setOrderError] = useState('');
   const [completedReceipt, setCompletedReceipt] = useState<{
+    orderId: string;
     orderNumber: number;
     totalTickets: number;
     totalItems: number;
@@ -74,6 +94,7 @@ function BoothApp() {
   const [menus, setMenus] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<BoothOrder[]>([]);
   const [logs, setLogs] = useState<TicketLog[]>([]);
+  const [tableStates, setTableStates] = useState<TableState[]>([]);
   const [stats, setStats] = useState<BoothStats>({
     team1Tickets: 0,
     team2Tickets: 0,
@@ -112,6 +133,11 @@ function BoothApp() {
       setLogs(data);
     }, onError);
 
+    const unsubTables = subscribeTableStates((data) => {
+      if (!active) return;
+      setTableStates(data);
+    }, onError);
+
     void ensureInitialBoothData().catch((err) => {
       if (!active) return;
       console.error('Initial seed check error:', err);
@@ -123,10 +149,38 @@ function BoothApp() {
       unsubOrders();
       unsubStats();
       unsubLogs();
+      unsubTables();
     };
   }, []);
 
+  const occupiedTablesMap = useMemo(
+    () => buildTableOccupancyMap(tableStates),
+    [tableStates]
+  );
+
+  // If another customer/device claims the currently selected table, clear selection and notify
+  useEffect(() => {
+    if (
+      typeof selectedSeat === 'number' &&
+      isTableOccupied(occupiedTablesMap, selectedSeat)
+    ) {
+      const takenNum = selectedSeat;
+      setSelectedSeat(null);
+      if (confirmOrderOpen && !orderSubmitting) {
+        setSeatConflictNotice(
+          `선택하신 ${takenNum}번 테이블이 방금 다른 손님에게 선택되었습니다. 다른 자리를 골라 주세요.`
+        );
+      }
+    }
+  }, [occupiedTablesMap, selectedSeat, confirmOrderOpen, orderSubmitting]);
+
   const channelCounts = useMemo(() => summarizeOrdersByChannel(orders), [orders]);
+
+  const completedReceiptPaid = useMemo(() => {
+    if (!completedReceipt) return false;
+    const liveOrder = orders.find((o) => o.id === completedReceipt.orderId);
+    return liveOrder?.status === 'completed';
+  }, [completedReceipt, orders]);
 
   // Triggered when leaving Kiosk via 9 taps on Home icon (requires PIN 0309)
   const handleRequestStaffAccess = () => {
@@ -166,8 +220,25 @@ function BoothApp() {
     setMode('kiosk');
   };
 
-  const handleKioskSubmit = (cart: CartItem[], customerLabel: string) =>
-    createOrder({ cart, source: 'kiosk', customerLabel });
+  const handleKioskSubmit = (cart: CartItem[], customerLabel: string, seatNumber?: SeatNumber) =>
+    createOrder({ cart, source: 'kiosk', customerLabel, seatNumber });
+
+  const handleCancelOrder = useCallback(
+    async (orderId: string) => {
+      const target = orders.find((o) => o.id === orderId);
+      await cancelOrder(orderId);
+      if (target) {
+        const badge = parseTableBadge(target.customerLabel);
+        if (badge?.kind === 'table') {
+          const num = Number(badge.number);
+          if (num >= 1 && num <= 5 && Number.isInteger(num)) {
+            await releaseTableIfMatchesOrder(num as SeatNumber, target.orderNumber);
+          }
+        }
+      }
+    },
+    [orders]
+  );
 
   const handleAddPassEntry = useCallback(
     (pass: PassItemDef, selectedOptions: PassCartEntry['selectedOptions']) => {
@@ -265,35 +336,62 @@ function BoothApp() {
   const handleOpenCheckout = useCallback(() => {
     if (passCart.length === 0 && concessionCart.length === 0) return;
     setOrderError('');
+    setSeatConflictNotice('');
     setConfirmOrderOpen(true);
   }, [passCart.length, concessionCart.length]);
 
+  const handleSelectSeat = useCallback((seat: SeatSelection) => {
+    setSelectedSeat(seat);
+    setSeatConflictNotice('');
+    setOrderError('');
+  }, []);
+
   const handleConfirmUnifiedOrder = async () => {
     if (selectedSeat === null || orderSubmitting) return;
+    if (
+      typeof selectedSeat === 'number' &&
+      isTableOccupied(occupiedTablesMap, selectedSeat)
+    ) {
+      const takenNum = selectedSeat;
+      setSelectedSeat(null);
+      setSeatConflictNotice(
+        `${takenNum}번 테이블은 이미 다른 손님이 사용 중입니다. 다른 자리를 선택해 주세요.`
+      );
+      return;
+    }
+
     const expandedPass = expandPassCartToOrderCart(passCart);
     const combinedCart = [...expandedPass, ...concessionCart];
     if (combinedCart.length === 0) return;
 
     setOrderSubmitting(true);
     setOrderError('');
+    setSeatConflictNotice('');
     const snapshotItems = sharedTotals.totalItems;
     const snapshotTickets = sharedTotals.totalTickets;
     const snapshotSeat = selectedSeat;
 
     try {
-      const res = await handleKioskSubmit(combinedCart, formatSeatLabel(selectedSeat));
+      const seatNumber = typeof selectedSeat === 'number' ? selectedSeat : undefined;
+      const res = await handleKioskSubmit(combinedCart, formatSeatLabel(selectedSeat), seatNumber);
       setConfirmOrderOpen(false);
       setPassCart([]);
       setConcessionCart([]);
       setSelectedSeat(null);
       setCompletedReceipt({
+        orderId: res.id,
         orderNumber: res.orderNumber,
         totalTickets: snapshotTickets,
         totalItems: snapshotItems,
         seat: snapshotSeat,
       });
     } catch (err) {
-      setOrderError(err instanceof Error ? err.message : '주문을 접수하지 못했습니다.');
+      if (err instanceof TableOccupiedError) {
+        setSelectedSeat(null);
+        setSeatConflictNotice(err.message);
+      } else {
+        setOrderError(err instanceof Error ? err.message : '주문을 접수하지 못했습니다.');
+      }
     } finally {
       setOrderSubmitting(false);
     }
@@ -401,7 +499,7 @@ function BoothApp() {
 
   if (mode === 'kiosk') {
     return (
-      <div className="min-h-screen w-full bg-[#002F87]">
+      <div className="h-dvh w-full overflow-hidden bg-[#F2F4F6] text-[#191F28]">
         {kioskScreen === 'home' && (
           <KioskHomeView
             onOpenPassKiosk={() => setKioskScreen('pass')}
@@ -454,15 +552,21 @@ function BoothApp() {
           passCart={passCart}
           concessionCart={concessionCart}
           selectedSeat={selectedSeat}
-          onSelectSeat={setSelectedSeat}
+          onSelectSeat={handleSelectSeat}
+          occupiedTables={occupiedTablesMap}
+          seatConflictNotice={seatConflictNotice}
           submitting={orderSubmitting}
           error={orderError}
-          onClose={() => setConfirmOrderOpen(false)}
+          onClose={() => {
+            setConfirmOrderOpen(false);
+            setSeatConflictNotice('');
+          }}
           onConfirm={() => void handleConfirmUnifiedOrder()}
         />
 
         <OrderCompletedModal
           receipt={completedReceipt}
+          isPaid={completedReceiptPaid}
           onClose={() => {
             setCompletedReceipt(null);
             setKioskScreen('home');
@@ -481,7 +585,7 @@ function BoothApp() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F3F6FC] text-[#0F1D3A]">
+    <div className="min-h-screen flex flex-col bg-[#F2F4F6] text-[#191F28]">
       <TopBar
         mode={mode}
         onSelectMode={(next) => setMode(next)}
@@ -509,12 +613,15 @@ function BoothApp() {
             menus={menus}
             orders={orders}
             stats={stats}
+            tableStates={tableStates}
             loading={loading}
             onAcceptOrder={acceptKioskOrder}
             onConfirmTicket={confirmOrderTicketReceived}
             onSendToConcession={sendOrderToConcession}
-            onCancelOrder={cancelOrder}
+            onCancelOrder={handleCancelOrder}
             onDirectSale={handleCounterDirectSale}
+            onClearTable={clearTableState}
+            onSetTableOccupied={setTableOccupied}
           />
         )}
 

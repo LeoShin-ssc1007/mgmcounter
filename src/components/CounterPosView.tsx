@@ -1,7 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Minus, Plus, ReceiptText, Send, Trash2, Users, X } from 'lucide-react';
-import type { BoothOrder, BoothStats, CartItem, MenuItem, OrderStatus, TeamId } from '../types';
 import {
+  Check,
+  LayoutGrid,
+  Minus,
+  Plus,
+  ReceiptText,
+  RotateCcw,
+  Send,
+  Store,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  BoothOrder,
+  BoothStats,
+  CartItem,
+  MenuItem,
+  OrderStatus,
+  TableState,
+  TeamId,
+} from '../types';
+import {
+  buildTableOccupancyMap,
   calculateCartTotals,
   calculateOrderHeadcountTotal,
   calculateTeamTicketTotals,
@@ -10,11 +31,15 @@ import {
   formatTickets,
   formatTimeKo,
   getStatusLabel,
+  getTableStatusLabel,
   getZoneLabel,
+  isTableOccupied,
   parseTableBadge,
+  SEAT_NUMBERS,
   syncCartWithLiveMenus,
   updateCartItemQty,
   upsertCartItem,
+  type SeatNumber,
 } from '../utils/posLogic';
 
 const EXTRA_VISITORS_STORAGE_KEY = 'mgm39_extra_visitors_v1';
@@ -23,24 +48,30 @@ interface CounterPosViewProps {
   menus: MenuItem[];
   orders: BoothOrder[];
   stats: BoothStats;
+  tableStates: TableState[];
   loading: boolean;
   onAcceptOrder: (orderId: string) => Promise<void>;
   onConfirmTicket: (order: BoothOrder, team: TeamId, visitorCount: number) => Promise<void>;
   onSendToConcession: (orderId: string) => Promise<void>;
   onCancelOrder: (orderId: string) => Promise<void>;
   onDirectSale: (cart: CartItem[], team: TeamId, customerLabel: string) => Promise<{ id: string; orderNumber: number }>;
+  onClearTable: (tableNumber: SeatNumber) => Promise<void>;
+  onSetTableOccupied: (tableNumber: SeatNumber, occupied: boolean) => Promise<void>;
 }
 
 export function CounterPosView({
   menus,
   orders,
   stats,
+  tableStates,
   loading,
   onAcceptOrder,
   onConfirmTicket,
   onSendToConcession,
   onCancelOrder,
   onDirectSale,
+  onClearTable,
+  onSetTableOccupied,
 }: CounterPosViewProps) {
   const [subTab, setSubTab] = useState<'queue' | 'pos'>('queue');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('waiting_accept');
@@ -57,6 +88,8 @@ export function CounterPosView({
   });
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [selectedTableNum, setSelectedTableNum] = useState<SeatNumber | null>(null);
+  const [tableBusy, setTableBusy] = useState(false);
 
   // Direct POS state
   const [posCart, setPosCart] = useState<CartItem[]>([]);
@@ -79,6 +112,37 @@ export function CounterPosView({
       ).length,
     [orders]
   );
+
+  const tableMap = useMemo(() => buildTableOccupancyMap(tableStates), [tableStates]);
+  const occupiedTableCount = useMemo(
+    () => SEAT_NUMBERS.filter((num) => isTableOccupied(tableMap, num)).length,
+    [tableMap]
+  );
+  const emptyTableCount = SEAT_NUMBERS.length - occupiedTableCount;
+
+  const handleClearTable = async (num: SeatNumber) => {
+    setTableBusy(true);
+    setActionError('');
+    try {
+      await onClearTable(num);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '테이블 비우기 중 오류가 발생했습니다.');
+    } finally {
+      setTableBusy(false);
+    }
+  };
+
+  const handleOccupyTable = async (num: SeatNumber) => {
+    setTableBusy(true);
+    setActionError('');
+    try {
+      await onSetTableOccupied(num, true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '테이블 상태 변경 중 오류가 발생했습니다.');
+    } finally {
+      setTableBusy(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -308,6 +372,175 @@ export function CounterPosView({
               </div>
             </div>
           </div>
+
+          {/* Interactive Table Status & Clear Panel (matching booth seating chart) */}
+          <section
+            aria-label="테이블 현황 및 비우기 관리"
+            className="rounded-2xl bg-white border border-[#DCE5F5] p-4 sm:p-5 mb-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2">
+                <LayoutGrid className="w-4 h-4 text-[#0038A8]" />
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0F1D3A]">
+                  테이블 현황 관리
+                </h2>
+              </div>
+              <div className="flex items-center gap-3 text-xs font-extrabold tabular-nums">
+                <span className="text-[#0038A8]">사용 중 {occupiedTableCount}개</span>
+                <span className="text-[#16794C]">빈 테이블 {emptyTableCount}개</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+              {/* Staggered Floor Plan matching hand-drawn layout */}
+              <div className="md:col-span-7 relative rounded-2xl bg-[#F3F6FC] border border-[#DCE6F7] p-3">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-3 bottom-3 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-[#CBD9F2]"
+                />
+                {(() => {
+                  const renderCounterTableBtn = (num: SeatNumber) => {
+                    const state = tableMap.get(num);
+                    const occupied = isTableOccupied(tableMap, num);
+                    const active = selectedTableNum === num;
+                    return (
+                      <button
+                        key={num}
+                        type="button"
+                        data-testid={`counter-table-${num}`}
+                        onClick={() => setSelectedTableNum(num)}
+                        aria-pressed={active}
+                        className={`relative w-full h-14 sm:h-[58px] rounded-xl border-2 flex items-center justify-between px-3 transition-all ${
+                          occupied
+                            ? 'bg-[#0038A8] border-[#002060] text-white shadow-sm'
+                            : 'bg-white border-[#BFD4FD] hover:border-[#0038A8] text-[#002060]'
+                        } ${active ? 'ring-4 ring-[#0038A8]/25 scale-[1.01]' : ''}`}
+                      >
+                        <span className="flex items-baseline gap-0.5">
+                          <span className="text-xl font-black leading-none tabular-nums">
+                            {num}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold ${
+                              occupied ? 'text-[#DCE6F7]' : 'text-[#5C7099]'
+                            }`}
+                          >
+                            번
+                          </span>
+                        </span>
+                        <span className="text-right leading-tight">
+                          <span
+                            className={`block text-[11px] font-extrabold ${
+                              occupied ? 'text-white' : 'text-[#16794C]'
+                            }`}
+                          >
+                            {getTableStatusLabel(state)}
+                          </span>
+                          {occupied && state && state.orderNumber > 0 && (
+                            <span className="block text-[10px] font-bold text-[#DCE6F7] tabular-nums">
+                              {formatOrderNumber(state.orderNumber)}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  };
+
+                  return (
+                    <div className="relative grid grid-cols-2 gap-x-5 sm:gap-x-7">
+                      <div className="flex flex-col justify-between gap-2.5">
+                        {renderCounterTableBtn(3)}
+                        {renderCounterTableBtn(2)}
+                        {renderCounterTableBtn(1)}
+                      </div>
+                      <div className="flex flex-col justify-between gap-2.5 pt-5">
+                        {renderCounterTableBtn(5)}
+                        {renderCounterTableBtn(4)}
+                        <div className="w-full h-14 sm:h-[58px] rounded-xl bg-[#002060] text-white border-2 border-[#001540] flex items-center justify-center gap-1.5">
+                          <Store className="w-4 h-4 text-[#93C5FD]" />
+                          <span className="text-sm font-extrabold">카운터</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Selected table action box */}
+              <div className="md:col-span-5 rounded-2xl bg-[#F8FAFE] border border-[#DCE5F5] p-4 flex flex-col justify-center min-h-[156px]">
+                {selectedTableNum === null ? (
+                  <div className="text-center space-y-1">
+                    <p className="text-sm font-extrabold text-[#0F1D3A]">
+                      테이블을 눌러 상태를 변경하세요
+                    </p>
+                    <p className="text-xs font-semibold text-[#5B6D91]">
+                      사용 중인 테이블을 누른 뒤 <strong className="text-[#0038A8]">비우기</strong>를 누르면 빈 테이블로 바뀝니다.
+                    </p>
+                  </div>
+                ) : (() => {
+                  const selectedState = tableMap.get(selectedTableNum);
+                  const occupied = isTableOccupied(tableMap, selectedTableNum);
+                  return (
+                    <div className="space-y-3" data-testid="counter-table-detail">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-lg font-black text-[#0F1D3A] leading-none">
+                            {selectedTableNum}번 테이블
+                          </p>
+                          <p
+                            data-testid="counter-table-status"
+                            className={`text-xs font-extrabold mt-1.5 ${
+                              occupied ? 'text-[#0038A8]' : 'text-[#16794C]'
+                            }`}
+                          >
+                            {occupied
+                              ? selectedState && selectedState.orderNumber > 0
+                                ? `사용 중 (${formatOrderNumber(selectedState.orderNumber)})`
+                                : '사용 중 (수동 표시)'
+                              : '빈 테이블'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTableNum(null)}
+                          aria-label="선택 닫기"
+                          className="p-1.5 rounded-lg text-[#6B7DA0] hover:bg-[#EFF4FF] hover:text-[#002060]"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {occupied ? (
+                        <button
+                          type="button"
+                          disabled={tableBusy}
+                          onClick={() => void handleClearTable(selectedTableNum)}
+                          className="w-full h-11 rounded-xl bg-[#002060] hover:bg-[#001540] disabled:bg-[#B7C7E4] text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          <span>{tableBusy ? '처리 중...' : '비우기'}</span>
+                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="rounded-xl bg-[#EFF8F3] border border-[#B7DFC7] px-3 py-2 text-center text-xs font-extrabold text-[#16794C]">
+                            현재 빈 테이블입니다 · 키오스크 선택 가능
+                          </div>
+                          <button
+                            type="button"
+                            disabled={tableBusy}
+                            onClick={() => void handleOccupyTable(selectedTableNum)}
+                            className="w-full h-10 rounded-xl bg-white hover:bg-[#EFF4FF] border border-[#BFD4FD] text-[#0038A8] text-xs font-extrabold transition-colors"
+                          >
+                            {tableBusy ? '처리 중...' : '사용 중으로 표시'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </section>
 
           {/* Summary KPI strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
@@ -643,10 +876,10 @@ export function CounterPosView({
                                 type="button"
                                 disabled={isBusy || !match.matched}
                                 onClick={() => void handleConfirm(order)}
-                                className="flex-1 h-11 rounded-xl bg-[#0B3AA4] hover:bg-[#092D80] disabled:bg-[#BFD0EE] disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                                className="flex-1 h-11 rounded-xl bg-[#3182F6] hover:bg-[#1B64DA] disabled:bg-[#B0D0FF] disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                               >
                                 <Check className="w-4 h-4" />
-                                <span>티켓 받음 확인</span>
+                                <span>티켓 받음 · 결제 완료</span>
                               </button>
                               <button
                                 type="button"

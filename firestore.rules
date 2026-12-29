@@ -89,6 +89,16 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidTableState(data, tableId) {
+      return data.keys().hasAll(['tableNumber', 'occupied', 'orderNumber', 'updatedAt'])
+        && data.keys().hasOnly(['tableNumber', 'occupied', 'orderNumber', 'updatedAt'])
+        && data.tableNumber is int && data.tableNumber >= 1 && data.tableNumber <= 5
+        && tableId == 'table_' + string(data.tableNumber)
+        && data.occupied is bool
+        && data.orderNumber is number && data.orderNumber >= 0 && data.orderNumber <= 999999
+        && data.updatedAt is timestamp;
+    }
+
     // Booth menus (public booth kiosk + POS + admin menu management)
     match /menus/{menuId} {
       allow get: if isValidId(menuId);
@@ -181,6 +191,23 @@ service cloud.firestore {
         && isValidTicketLog(incoming())
         && incoming().createdAt == request.time;
       allow update: if false;
+      allow delete: if false;
+    }
+
+    // Booth table occupancy state (table_1 .. table_5)
+    match /tableStates/{tableId} {
+      allow get: if isValidId(tableId) && tableId.matches('^table_[1-5]$');
+      allow list: if resource.data.tableNumber in [1, 2, 3, 4, 5];
+      allow create: if isValidId(tableId)
+        && tableId.matches('^table_[1-5]$')
+        && isValidTableState(incoming(), tableId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tableId)
+        && tableId.matches('^table_[1-5]$')
+        && isValidTableState(incoming(), tableId)
+        && incoming().tableNumber == existing().tableNumber
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['occupied', 'orderNumber', 'updatedAt']);
       allow delete: if false;
     }
   }

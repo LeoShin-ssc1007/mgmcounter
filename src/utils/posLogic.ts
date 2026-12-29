@@ -1,4 +1,4 @@
-import type { BoothOrder, CartItem, MenuInput, MenuZone, OrderItem, OrderStatus } from '../types';
+import type { BoothOrder, BoothStats, CartItem, MenuInput, MenuZone, OrderItem, OrderStatus, TableState } from '../types';
 
 export const ADMIN_PIN = '0309';
 
@@ -407,3 +407,123 @@ export function pruneChecklistMap(
   }
   return next;
 }
+
+export function tableDocId(num: SeatNumber): string {
+  return `table_${num}`;
+}
+
+export function buildTableOccupancyMap(tables: TableState[]): Map<SeatNumber, TableState> {
+  const map = new Map<SeatNumber, TableState>();
+  for (const t of tables) {
+    if (SEAT_NUMBERS.includes(t.tableNumber)) {
+      map.set(t.tableNumber, t);
+    }
+  }
+  return map;
+}
+
+export function isTableOccupied(
+  map: Map<SeatNumber, TableState> | undefined,
+  seat: SeatNumber
+): boolean {
+  if (!map) return false;
+  return Boolean(map.get(seat)?.occupied);
+}
+
+export function getTableStatusLabel(state: TableState | undefined): '사용 중' | '빈 테이블' {
+  return state?.occupied ? '사용 중' : '빈 테이블';
+}
+
+export interface FinalSettlementItem {
+  name: string;
+  zone: 'counter' | 'concession';
+  qty: number;
+  ticketRevenue: number;
+}
+
+export interface FinalSettlementSummary {
+  totalTickets: number;
+  team1Tickets: number;
+  team2Tickets: number;
+  completedOrderCount: number;
+  totalVisitors: number;
+  concessionDeliveredItems: number;
+  concessionDeliveredOrders: number;
+  topMenu: FinalSettlementItem | null;
+  tiedTopNames: string[];
+  topMenus: FinalSettlementItem[];
+}
+
+export function calculateFinalSettlement(
+  orders: BoothOrder[],
+  stats: Pick<BoothStats, 'team1Tickets' | 'team2Tickets'>
+): FinalSettlementSummary {
+  const team1Tickets = Math.max(0, Math.floor(stats.team1Tickets));
+  const team2Tickets = Math.max(0, Math.floor(stats.team2Tickets));
+  const totalTickets = team1Tickets + team2Tickets;
+
+  const menuMap = new Map<string, FinalSettlementItem>();
+  let completedOrderCount = 0;
+  let concessionDeliveredItems = 0;
+  let concessionDeliveredOrders = 0;
+
+  for (const order of orders) {
+    if (order.status === 'completed') {
+      completedOrderCount += 1;
+      for (const item of order.items) {
+        const cleanName = item.name.trim();
+        if (!cleanName) continue;
+        const safeQty = Math.max(0, Math.floor(item.qty));
+        if (safeQty === 0) continue;
+        const revenue = Math.max(0, Math.round(item.ticketCount)) * safeQty;
+        const existing = menuMap.get(cleanName);
+        if (existing) {
+          existing.qty += safeQty;
+          existing.ticketRevenue += revenue;
+        } else {
+          menuMap.set(cleanName, {
+            name: cleanName,
+            zone: item.zone,
+            qty: safeQty,
+            ticketRevenue: revenue,
+          });
+        }
+      }
+    }
+
+    if (order.status !== 'cancelled' && order.concessionReady === true) {
+      let orderConcessionItems = 0;
+      for (const item of order.items) {
+        if (item.zone === 'concession') {
+          orderConcessionItems += Math.max(0, Math.floor(item.qty));
+        }
+      }
+      if (orderConcessionItems > 0 || order.hasConcession) {
+        concessionDeliveredOrders += 1;
+        concessionDeliveredItems += orderConcessionItems;
+      }
+    }
+  }
+
+  const topMenus = Array.from(menuMap.values()).sort(
+    (a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'ko')
+  );
+  const topMenu = topMenus[0] ?? null;
+  const tiedTopNames = topMenu
+    ? topMenus.filter((m) => m.qty === topMenu.qty).map((m) => m.name)
+    : [];
+
+  return {
+    totalTickets,
+    team1Tickets,
+    team2Tickets,
+    completedOrderCount,
+    totalVisitors: calculateOrderHeadcountTotal(orders),
+    concessionDeliveredItems,
+    concessionDeliveredOrders,
+    topMenu,
+    tiedTopNames,
+    topMenus,
+  };
+}
+

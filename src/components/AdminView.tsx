@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3, GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2, Trophy, UtensilsCrossed, X } from 'lucide-react';
 import type { BoothOrder, BoothStats, MenuInput, MenuItem, MenuZone, TeamId, TicketLog } from '../types';
 import {
+  calculateFinalSettlement,
   calculateTeamTicketTotals,
   FIELD_LIMITS,
   formatOrderNumber,
@@ -80,6 +81,14 @@ export function AdminView({
   const [orderFilter, setOrderFilter] = useState<'all' | 'team1' | 'team2' | 'kiosk' | 'concession'>('all');
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
   const [confirmClearConcessionOrders, setConfirmClearConcessionOrders] = useState(false);
+
+  // Final settlement modal (ONLY shown when user explicitly clicks 최종 결산하기)
+  const [settlementOpen, setSettlementOpen] = useState(false);
+
+  const finalSettlement = useMemo(
+    () => (settlementOpen ? calculateFinalSettlement(orders, stats) : null),
+    [settlementOpen, orders, stats]
+  );
 
   const totals = useMemo(
     () => calculateTeamTicketTotals(stats.team1Tickets, stats.team2Tickets),
@@ -350,6 +359,15 @@ export function AdminView({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setSettlementOpen(true)}
+            data-testid="open-final-settlement-btn"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3182F6] hover:bg-[#1B64DA] text-white text-sm font-bold whitespace-nowrap shadow-[0_4px_12px_rgba(49,130,246,0.22)] transition-colors"
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>최종 결산하기</span>
+          </button>
           <button
             type="button"
             onClick={onLockAdmin}
@@ -1140,6 +1158,180 @@ export function AdminView({
                 className="flex-1 h-11 rounded-xl bg-[#0B3AA4] hover:bg-[#092D80] text-white text-sm font-bold"
               >
                 불러오기 적용
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Final Settlement Modal (only opened via 최종 결산하기 button) */}
+      {settlementOpen && finalSettlement && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="final-settlement-title"
+          data-testid="final-settlement-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#191F28]/45 p-3 sm:p-4 backdrop-blur-[2px]"
+          onClick={() => setSettlementOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[92dvh] rounded-3xl bg-white overflow-hidden shadow-[0_24px_60px_rgba(25,31,40,0.24)] flex flex-col animate-subtle-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 pt-5 pb-3.5 border-b border-[#F2F4F6] flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 id="final-settlement-title" className="text-xl font-extrabold text-[#191F28] tracking-tight">
+                  오늘의 최종 결산
+                </h3>
+                <p className="text-xs font-medium text-[#6B7684] mt-0.5 tabular-nums">
+                  완료 주문 {finalSettlement.completedOrderCount}건 · 총 인원 {finalSettlement.totalVisitors}명
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="닫기"
+                onClick={() => setSettlementOpen(false)}
+                className="p-1.5 rounded-xl bg-[#F2F4F6] hover:bg-[#E5E8EB] text-[#4E5968]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 kiosk-scroll">
+              {/* Top Selling Menu Hero */}
+              <div className="rounded-2xl bg-[#E8F3FF] border border-[#BFDBFE] p-3.5 flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#3182F6] text-white flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-[#3182F6]">
+                    오늘의 최고 많이 팔린 메뉴
+                  </p>
+                  {finalSettlement.topMenu ? (
+                    <>
+                      <p
+                        data-testid="settlement-top-menu"
+                        className="text-base sm:text-lg font-extrabold text-[#191F28] leading-snug mt-0.5 break-keep"
+                      >
+                        {finalSettlement.tiedTopNames.length > 1
+                          ? `${finalSettlement.tiedTopNames.join(', ')} (공동 1위)`
+                          : finalSettlement.topMenu.name}
+                      </p>
+                      <p className="text-xs font-semibold text-[#4E5968] mt-0.5 tabular-nums">
+                        총 {finalSettlement.topMenu.qty}개 판매
+                      </p>
+                    </>
+                  ) : (
+                    <p
+                      data-testid="settlement-top-menu"
+                      className="text-base font-bold text-[#6B7684] mt-0.5"
+                    >
+                      아직 완료된 판매 내역이 없습니다
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Ticket & Concession Delivered KPI Grid */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="col-span-2 rounded-2xl bg-[#191F28] text-white px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#B0B8C1]">총 합계 티켓</p>
+                    <p
+                      data-testid="settlement-total-tickets"
+                      className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-0.5"
+                    >
+                      {formatTickets(finalSettlement.totalTickets)}
+                    </p>
+                  </div>
+                  <div className="text-right text-xs font-semibold text-[#D1D6DB] tabular-nums">
+                    <p>1팀 + 2팀 합산</p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#F9FAFB] border border-[#E5E8EB] px-3.5 py-3">
+                  <p className="text-xs font-semibold text-[#6B7684]">1팀 받은 티켓</p>
+                  <p
+                    data-testid="settlement-team1-tickets"
+                    className="text-xl sm:text-2xl font-extrabold text-[#3182F6] tabular-nums mt-0.5"
+                  >
+                    {formatTickets(finalSettlement.team1Tickets)}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-[#F9FAFB] border border-[#E5E8EB] px-3.5 py-3">
+                  <p className="text-xs font-semibold text-[#6B7684]">2팀 받은 티켓</p>
+                  <p
+                    data-testid="settlement-team2-tickets"
+                    className="text-xl sm:text-2xl font-extrabold text-[#3182F6] tabular-nums mt-0.5"
+                  >
+                    {formatTickets(finalSettlement.team2Tickets)}
+                  </p>
+                </div>
+
+                <div className="col-span-2 rounded-2xl bg-[#F9FAFB] border border-[#E5E8EB] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#E8F3FF] text-[#3182F6] flex items-center justify-center shrink-0">
+                      <UtensilsCrossed className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-[#6B7684]">매점이 내보낸 음식 수</p>
+                      <p className="text-[11px] font-medium text-[#8B95A1] tabular-nums">
+                        전달 완료 주문 {finalSettlement.concessionDeliveredOrders}건
+                      </p>
+                    </div>
+                  </div>
+                  <p
+                    data-testid="settlement-concession-delivered"
+                    className="text-xl sm:text-2xl font-extrabold text-[#191F28] tabular-nums shrink-0"
+                  >
+                    {finalSettlement.concessionDeliveredItems}개
+                  </p>
+                </div>
+              </div>
+
+              {/* Top 5 Ranking */}
+              {finalSettlement.topMenus.length > 0 && (
+                <div className="rounded-2xl border border-[#E5E8EB] overflow-hidden">
+                  <div className="bg-[#F9FAFB] px-4 py-2 border-b border-[#E5E8EB]">
+                    <p className="text-xs font-bold text-[#4E5968]">많이 팔린 메뉴 순위 (상위 5개)</p>
+                  </div>
+                  <ul className="divide-y divide-[#F2F4F6]">
+                    {finalSettlement.topMenus.slice(0, 5).map((item, idx) => (
+                      <li
+                        key={item.name}
+                        className="px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg text-[11px] font-extrabold tabular-nums flex items-center justify-center shrink-0 ${
+                              idx === 0
+                                ? 'bg-[#3182F6] text-white'
+                                : 'bg-[#F2F4F6] text-[#6B7684]'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-[#191F28] truncate">
+                            {item.name}
+                          </span>
+                        </div>
+                        <span className="font-extrabold text-[#3182F6] tabular-nums shrink-0">
+                          {item.qty}개
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-[#F2F4F6] bg-white shrink-0">
+              <button
+                type="button"
+                onClick={() => setSettlementOpen(false)}
+                className="w-full h-12 rounded-2xl bg-[#3182F6] hover:bg-[#1B64DA] text-white text-sm font-bold transition-colors"
+              >
+                닫기
               </button>
             </div>
           </div>

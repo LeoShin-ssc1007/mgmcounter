@@ -22,6 +22,7 @@ import type {
   MenuInput,
   MenuItem,
   OrderSource,
+  TableState,
   TeamId,
   TicketLog,
 } from '../types';
@@ -30,7 +31,9 @@ import {
   cartToOrderItems,
   deriveOrderChannels,
   FIELD_LIMITS,
+  tableDocId,
   validateMenuInput,
+  type SeatNumber,
 } from '../utils/posLogic';
 
 const MENUS_COL = 'menus';
@@ -38,6 +41,7 @@ const ORDERS_COL = 'orders';
 const STATS_COL = 'boothStats';
 const STATS_DOC_ID = 'summary';
 const LOGS_COL = 'ticketLogs';
+const TABLES_COL = 'tableStates';
 
 function toMillis(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -506,11 +510,112 @@ export function subscribeTicketLogs(
   );
 }
 
+export function subscribeTableStates(
+  onData: (tables: TableState[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, TABLES_COL),
+    where('tableNumber', 'in', [1, 2, 3, 4, 5]),
+    limit(10)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: TableState[] = [];
+      for (const d of snapshot.docs) {
+        const data = d.data();
+        const num = Number(data.tableNumber);
+        if (num >= 1 && num <= 5 && Number.isInteger(num)) {
+          items.push({
+            tableNumber: num as SeatNumber,
+            occupied: Boolean(data.occupied),
+            orderNumber: Number(data.orderNumber ?? 0),
+            updatedAt: toMillis(data.updatedAt),
+          });
+        }
+      }
+      items.sort((a, b) => a.tableNumber - b.tableNumber);
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, TABLES_COL);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function clearTableState(tableNumber: SeatNumber): Promise<void> {
+  const id = tableDocId(tableNumber);
+  try {
+    await setDoc(doc(db, TABLES_COL, id), {
+      tableNumber,
+      occupied: false,
+      orderNumber: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${TABLES_COL}/${id}`);
+  }
+}
+
+export async function setTableOccupied(tableNumber: SeatNumber, occupied: boolean): Promise<void> {
+  const id = tableDocId(tableNumber);
+  try {
+    await setDoc(doc(db, TABLES_COL, id), {
+      tableNumber,
+      occupied,
+      orderNumber: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${TABLES_COL}/${id}`);
+  }
+}
+
+export async function releaseTableIfMatchesOrder(
+  tableNumber: SeatNumber,
+  orderNumber: number
+): Promise<void> {
+  const id = tableDocId(tableNumber);
+  const tableRef = doc(db, TABLES_COL, id);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tableRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data.occupied === true && Number(data.orderNumber ?? 0) === orderNumber) {
+        tx.set(tableRef, {
+          tableNumber,
+          occupied: false,
+          orderNumber: 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${TABLES_COL}/${id}`);
+  }
+}
+
+export class TableOccupiedError extends Error {
+  tableNumber: SeatNumber;
+  constructor(tableNumber: SeatNumber) {
+    super(`${tableNumber}번 테이블은 이미 다른 손님이 사용 중입니다. 다른 자리를 선택해 주세요.`);
+    this.name = 'TableOccupiedError';
+    this.tableNumber = tableNumber;
+  }
+}
+
 export async function createOrder(params: {
   cart: CartItem[];
   source: OrderSource;
   customerLabel?: string;
   immediateTeam?: TeamId;
+  seatNumber?: SeatNumber;
 }): Promise<{ id: string; orderNumber: number }> {
   const items = cartToOrderItems(params.cart);
   if (items.length === 0) {
@@ -525,9 +630,18 @@ export async function createOrder(params: {
   const isImmediate = params.source !== 'kiosk' && !!params.immediateTeam;
   const assignedTeam = isImmediate ? params.immediateTeam! : 'none';
 
+  const seatNumber = params.seatNumber;
+  const tableRef = seatNumber ? doc(db, TABLES_COL, tableDocId(seatNumber)) : null;
+
   try {
     const orderNumber = await runTransaction(db, async (tx) => {
       const statsSnap = await tx.get(statsRef);
+      const tableSnap = tableRef ? await tx.get(tableRef) : null;
+
+      if (seatNumber && tableSnap && tableSnap.exists() && tableSnap.data().occupied === true) {
+        throw new TableOccupiedError(seatNumber);
+      }
+
       const prevSeq = statsSnap.exists() ? Number(statsSnap.data().orderSeq ?? 0) : 0;
       const prevT1 = statsSnap.exists() ? Number(statsSnap.data().team1Tickets ?? 0) : 0;
       const prevT2 = statsSnap.exists() ? Number(statsSnap.data().team2Tickets ?? 0) : 0;
@@ -548,6 +662,15 @@ export async function createOrder(params: {
           orderSeq: nextSeq,
           team1Tickets: nextT1,
           team2Tickets: nextT2,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (seatNumber && tableRef) {
+        tx.set(tableRef, {
+          tableNumber: seatNumber,
+          occupied: true,
+          orderNumber: nextSeq,
           updatedAt: serverTimestamp(),
         });
       }
@@ -591,6 +714,9 @@ export async function createOrder(params: {
 
     return { id: orderId, orderNumber };
   } catch (error) {
+    if (error instanceof TableOccupiedError) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.CREATE, `${ORDERS_COL}/${orderId}`);
   }
 }

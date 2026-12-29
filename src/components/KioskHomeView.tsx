@@ -1,9 +1,9 @@
 import { useRef } from 'react';
 import {
-  ArrowRight,
+  ChevronRight,
   Clock,
   Home,
-  ShoppingCart,
+  ShoppingBag,
   Thermometer,
   Ticket,
   UtensilsCrossed,
@@ -44,24 +44,24 @@ export function KioskHomeView({
   };
 
   return (
-    <div className="min-h-screen w-full bg-gradient-to-b from-[#002F87] via-[#0038A8] to-[#0044CC] flex flex-col items-center">
-      <div className="w-full max-w-[640px] flex-1 flex flex-col px-3 sm:px-4 pt-3 pb-6">
-        {/* Top Header */}
-        <header className="flex items-center justify-between gap-3 px-1 sm:px-2 pt-1 pb-4 text-white">
-          <div className="flex items-center gap-2.5 min-w-0">
+    <div className="h-dvh w-full overflow-hidden bg-[#F2F4F6] text-[#191F28] flex flex-col">
+      <div className="w-full max-w-4xl mx-auto flex-1 min-h-0 flex flex-col px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-3 sm:pb-5">
+        {/* Top Bar */}
+        <header className="shrink-0 flex items-center justify-between gap-3 pb-3 sm:pb-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={handleHomeLogoTap}
               aria-label="집 모양 홈 아이콘"
-              className="w-10 h-10 rounded-2xl bg-white hover:bg-[#EFF4FF] active:scale-95 text-[#0038A8] flex items-center justify-center shadow-[0_4px_12px_rgba(0,21,64,0.28)] transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#3182F6] hover:bg-[#1B64DA] active:scale-95 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(49,130,246,0.28)] transition-all shrink-0"
             >
               <Home className="w-5 h-5 stroke-[2.5]" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-none text-white">
+              <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-none text-[#191F28]">
                 MGM 3-9
               </h1>
-              <p className="text-[11px] font-bold text-[#DCE6F7] tracking-tight mt-0.5">
+              <p className="text-[11px] sm:text-xs font-semibold text-[#6B7684] tracking-tight mt-0.5 truncate">
                 티켓 전용 셀프 키오스크
               </p>
             </div>
@@ -69,106 +69,110 @@ export function KioskHomeView({
 
           <div
             aria-label={`현재 시각 ${timeLabel}, 현재 온도 ${temperatureLabel}`}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#002060]/85 border border-white/20 text-white text-xs sm:text-sm font-extrabold tabular-nums tracking-tight shadow-sm shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-2xl bg-white border border-[#E5E8EB] text-[#191F28] text-xs sm:text-sm font-bold tabular-nums tracking-tight shrink-0 whitespace-nowrap"
           >
             <span className="inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-[#3182F6] shrink-0" />
               <span>{timeLabel}</span>
             </span>
-            <span aria-hidden="true" className="w-px h-3 bg-white/25 shrink-0" />
+            <span aria-hidden="true" className="w-px h-3 bg-[#E5E8EB] shrink-0" />
             <span className="inline-flex items-center gap-0.5">
-              <Thermometer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
+              <Thermometer className="w-3.5 h-3.5 text-[#3182F6] shrink-0" />
               <span>{temperatureLabel}</span>
             </span>
           </div>
         </header>
 
-        {/* Centered 2-Box Choice Section */}
-        <main className="flex-1 flex flex-col items-center justify-center py-6 sm:py-10">
-          <div className="text-center mb-6 sm:mb-8">
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              무엇을 이용하시겠어요?
+        {/* Main Center Choice */}
+        <main className="flex-1 min-h-0 flex flex-col items-center justify-center gap-4 sm:gap-7">
+          <div className="text-center shrink-0">
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#191F28] leading-tight">
+              어떤 주문을 하시겠어요?
             </h2>
-            <p className="text-sm font-bold text-[#DCE6F7] mt-1.5 tracking-tight">
-              원하시는 서비스를 선택해 주세요
+            <p className="text-xs sm:text-base font-medium text-[#6B7684] mt-1.5">
+              원하시는 메뉴를 눌러 바로 시작해 주세요
             </p>
           </div>
 
-          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="w-full max-w-3xl grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-5">
             {/* Box 1: 이용권 구매하기 */}
             <button
               type="button"
               onClick={onOpenPassKiosk}
-              className="group relative rounded-[28px] bg-white hover:bg-[#F8FAFE] active:scale-[0.985] p-6 sm:p-7 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(0,21,64,0.28)] border-2 border-white hover:border-[#BFD4FD] transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/60 min-h-[250px] sm:min-h-[300px] justify-between"
+              className="group rounded-3xl bg-white hover:bg-[#FAFCFF] active:scale-[0.985] border border-[#E5E8EB] hover:border-[#3182F6] shadow-[0_8px_24px_rgba(25,31,40,0.05)] p-5 sm:p-7 flex sm:flex-col items-center sm:items-stretch justify-between gap-4 text-left transition-all"
             >
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#EFF4FF] group-hover:bg-[#DCE6F7] text-[#0038A8] flex items-center justify-center transition-colors shadow-inner">
-                <Ticket className="w-10 h-10 sm:w-12 sm:h-12 stroke-[2.2]" />
+              <div className="flex sm:flex-col items-center sm:items-center gap-4 sm:gap-5 min-w-0">
+                <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-3xl bg-[#E8F3FF] text-[#3182F6] flex items-center justify-center shrink-0 transition-transform group-hover:scale-105">
+                  <Ticket className="w-8 h-8 sm:w-12 sm:h-12 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0 sm:text-center">
+                  <p className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#191F28]">
+                    이용권 구매하기
+                  </p>
+                  <p className="text-xs sm:text-sm font-medium text-[#6B7684] mt-1">
+                    이용권 · 패키지 상품
+                  </p>
+                </div>
               </div>
 
-              <div className="my-4">
-                <p className="text-2xl font-extrabold tracking-tight text-[#002060]">
-                  이용권 구매하기
-                </p>
-                <p className="text-xs sm:text-sm font-bold text-[#5C7099] mt-1.5 tracking-tight">
-                  이용권 · 패키지 상품 주문
-                </p>
-              </div>
-
-              <div className="w-full h-12 rounded-2xl bg-[#0038A8] group-hover:bg-[#002060] text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors">
+              <div className="hidden sm:flex w-full h-12 rounded-2xl bg-[#3182F6] group-hover:bg-[#1B64DA] text-white text-sm font-bold items-center justify-center gap-1 transition-colors mt-2">
                 <span>선택하기</span>
-                <ArrowRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
+                <ChevronRight className="w-4 h-4 stroke-[2.5]" />
               </div>
+              <ChevronRight className="w-5 h-5 text-[#B0B8C1] group-hover:text-[#3182F6] sm:hidden shrink-0" />
             </button>
 
             {/* Box 2: 매점가기 */}
             <button
               type="button"
               onClick={onOpenConcessionKiosk}
-              className="group relative rounded-[28px] bg-white hover:bg-[#F8FAFE] active:scale-[0.985] p-6 sm:p-7 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(0,21,64,0.28)] border-2 border-white hover:border-[#BFD4FD] transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/60 min-h-[250px] sm:min-h-[300px] justify-between"
+              className="group rounded-3xl bg-white hover:bg-[#FAFCFF] active:scale-[0.985] border border-[#E5E8EB] hover:border-[#3182F6] shadow-[0_8px_24px_rgba(25,31,40,0.05)] p-5 sm:p-7 flex sm:flex-col items-center sm:items-stretch justify-between gap-4 text-left transition-all"
             >
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-[#EFF4FF] group-hover:bg-[#DCE6F7] text-[#002060] flex items-center justify-center transition-colors shadow-inner">
-                <UtensilsCrossed className="w-10 h-10 sm:w-12 sm:h-12 stroke-[2.2]" />
+              <div className="flex sm:flex-col items-center sm:items-center gap-4 sm:gap-5 min-w-0">
+                <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-3xl bg-[#F2F4F6] group-hover:bg-[#E8F3FF] text-[#191F28] group-hover:text-[#3182F6] flex items-center justify-center shrink-0 transition-all group-hover:scale-105">
+                  <UtensilsCrossed className="w-8 h-8 sm:w-12 sm:h-12 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0 sm:text-center">
+                  <p className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#191F28]">
+                    매점가기
+                  </p>
+                  <p className="text-xs sm:text-sm font-medium text-[#6B7684] mt-1">
+                    음료 · 음식 · 간식 · 세트
+                  </p>
+                </div>
               </div>
 
-              <div className="my-4">
-                <p className="text-2xl font-extrabold tracking-tight text-[#002060]">
-                  매점가기
-                </p>
-                <p className="text-xs sm:text-sm font-bold text-[#5C7099] mt-1.5 tracking-tight">
-                  음료 · 음식 · 간식 · 세트 주문
-                </p>
-              </div>
-
-              <div className="w-full h-12 rounded-2xl bg-[#002060] group-hover:bg-[#001540] text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors">
+              <div className="hidden sm:flex w-full h-12 rounded-2xl bg-[#191F28] group-hover:bg-[#3182F6] text-white text-sm font-bold items-center justify-center gap-1 transition-colors mt-2">
                 <span>이동하기</span>
-                <ArrowRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
+                <ChevronRight className="w-4 h-4 stroke-[2.5]" />
               </div>
+              <ChevronRight className="w-5 h-5 text-[#B0B8C1] group-hover:text-[#3182F6] sm:hidden shrink-0" />
             </button>
           </div>
 
           {cartCount > 0 && onOpenCheckout && (
-            <div className="w-full mt-5 rounded-2xl bg-white/95 shadow-[0_10px_24px_rgba(0,21,64,0.24)] p-3 sm:px-4 flex items-center justify-between gap-3">
+            <div className="w-full max-w-3xl rounded-2xl bg-white border border-[#E5E8EB] shadow-[0_6px_20px_rgba(25,31,40,0.06)] px-4 py-3 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <p className="text-[11px] font-bold text-[#5C7099]">현재 담긴 메뉴</p>
-                <p className="text-sm sm:text-base font-extrabold text-[#002060] tabular-nums">
-                  {cartCount}개 · <span className="text-[#0038A8]">티켓 {formatTickets(totalTickets)}</span>
+                <p className="text-[11px] font-semibold text-[#6B7684]">담긴 메뉴</p>
+                <p className="text-sm sm:text-base font-extrabold text-[#191F28] tabular-nums">
+                  {cartCount}개 · <span className="text-[#3182F6]">티켓 {formatTickets(totalTickets)}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onOpenCheckout}
-                className="h-11 px-4 rounded-xl bg-[#002060] hover:bg-[#001540] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                className="h-10 sm:h-11 px-4 sm:px-5 rounded-xl bg-[#3182F6] hover:bg-[#1B64DA] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
               >
-                <ShoppingCart className="w-4 h-4 stroke-[2.5]" />
-                <span>주문하기</span>
+                <ShoppingBag className="w-4 h-4 stroke-[2.4]" />
+                <span>결제하기</span>
               </button>
             </div>
           )}
         </main>
 
-        {/* Bottom Subtle Guide (no staff links visible) */}
-        <footer className="text-center pt-2">
-          <p className="text-xs font-bold text-[#DCE6F7]/90 tracking-tight">
+        {/* Bottom Subtle Guide */}
+        <footer className="shrink-0 text-center pt-2">
+          <p className="text-[11px] sm:text-xs font-medium text-[#8B95A1]">
             주문 완료 후 카운터에서 티켓을 제출해 주세요
           </p>
         </footer>

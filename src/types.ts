@@ -80,3 +80,10 @@ export interface MenuInput {
   description: string;
   soldOut?: boolean;
 }
+
+export interface TableState {
+  tableNumber: 1 | 2 | 3 | 4 | 5;
+  occupied: boolean;
+  orderNumber: number;
+  updatedAt: number;
+}

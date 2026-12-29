@@ -197,6 +197,31 @@
         }
       },
       "required": ["team", "delta", "reason", "source", "orderNumber", "createdAt"]
+    },
+    "TableState": {
+      "title": "TableState",
+      "description": "부스 테이블(1~5번) 사용 중/빈 테이블 상태",
+      "type": "object",
+      "properties": {
+        "tableNumber": {
+          "type": "number",
+          "description": "테이블 번호 (1~5)"
+        },
+        "occupied": {
+          "type": "boolean",
+          "description": "사용 중 여부 (true: 사용 중, false: 빈 테이블)"
+        },
+        "orderNumber": {
+          "type": "number",
+          "description": "점유 중인 주문 번호 (빈 테이블 또는 수동 시 0)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "마지막 상태 변경 시각"
+        }
+      },
+      "required": ["tableNumber", "occupied", "orderNumber", "updatedAt"]
     }
   },
   "firestore": {
@@ -215,6 +240,10 @@
     "/ticketLogs/{logId}": {
       "schema": { "$ref": "#/entities/TicketLog" },
       "description": "티켓 수령 및 수동 집계 로그"
+    },
+    "/tableStates/{tableId}": {
+      "schema": { "$ref": "#/entities/TableState" },
+      "description": "1~5번 테이블 실시간 점유 상태 (table_1 ~ table_5)"
     }
   }
 }
