@@ -325,3 +325,40 @@ export function isConcessionOrderVisible(order: BoothOrder): boolean {
   return order.sentToConcession === true;
 }
 
+export const SEAT_NUMBERS = [1, 2, 3, 4, 5] as const;
+export type SeatNumber = (typeof SEAT_NUMBERS)[number];
+export type SeatSelection = SeatNumber | 'takeout' | null;
+export const TAKEOUT_SEAT_LABEL = '포장/대기';
+
+export function formatSeatLabel(seat: SeatSelection): string {
+  if (seat === null) return '';
+  if (seat === 'takeout') return TAKEOUT_SEAT_LABEL;
+  return `${seat}번 테이블`;
+}
+
+export type TableBadgeInfo =
+  | { kind: 'table'; number: string; label: string }
+  | { kind: 'takeout'; label: string }
+  | { kind: 'custom'; label: string };
+
+export function parseTableBadge(customerLabel: string | undefined | null): TableBadgeInfo | null {
+  const trimmed = (customerLabel ?? '').trim();
+  if (!trimmed) return null;
+
+  if (trimmed === TAKEOUT_SEAT_LABEL || trimmed === '포장' || trimmed === '대기') {
+    return { kind: 'takeout', label: TAKEOUT_SEAT_LABEL };
+  }
+
+  const tableMatch = trimmed.match(/^(?:테이블\s*)?([1-9]\d*)(?:\s*번(?:\s*테이블|\s*자리)?)?$/);
+  if (tableMatch) {
+    return {
+      kind: 'table',
+      number: tableMatch[1],
+      label: `${tableMatch[1]}번 테이블`,
+    };
+  }
+
+  return { kind: 'custom', label: trimmed };
+}
+
+

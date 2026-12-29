@@ -6,8 +6,10 @@ import {
   canTransitionOrderStatus,
   deriveOrderChannels,
   formatOrderNumber,
+  formatSeatLabel,
   formatTickets,
   formatWon,
+  parseTableBadge,
   reorderMenus,
   sortMenus,
   summarizeOrdersByChannel,
@@ -333,4 +335,36 @@ test('calculateOrderHeadcountTotal and isConcessionOrderVisible enforce send-to-
     5
   );
 });
+
+test('formatSeatLabel and parseTableBadge format and recognize booth table numbers', () => {
+  assert.equal(formatSeatLabel(null), '');
+  assert.equal(formatSeatLabel(3), '3번 테이블');
+  assert.equal(formatSeatLabel('takeout'), '포장/대기');
+
+  assert.deepEqual(parseTableBadge('3번 테이블'), {
+    kind: 'table',
+    number: '3',
+    label: '3번 테이블',
+  });
+  assert.deepEqual(parseTableBadge('테이블 5'), {
+    kind: 'table',
+    number: '5',
+    label: '5번 테이블',
+  });
+  assert.deepEqual(parseTableBadge('2번'), {
+    kind: 'table',
+    number: '2',
+    label: '2번 테이블',
+  });
+  assert.deepEqual(parseTableBadge('포장/대기'), {
+    kind: 'takeout',
+    label: '포장/대기',
+  });
+  assert.deepEqual(parseTableBadge('김민수'), {
+    kind: 'custom',
+    label: '김민수',
+  });
+  assert.equal(parseTableBadge('   '), null);
+});
+
 

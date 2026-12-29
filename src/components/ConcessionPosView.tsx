@@ -8,6 +8,7 @@ import {
   formatTimeKo,
   getStatusLabel,
   isConcessionOrderVisible,
+  parseTableBadge,
   syncCartWithLiveMenus,
   updateCartItemQty,
   upsertCartItem,
@@ -346,22 +347,43 @@ export function ConcessionPosView({
                     }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between pb-3 border-b border-[#EBF0FA]">
-                        <div>
+                      <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EBF0FA]">
+                        <div className="min-w-0">
                           <p className="text-xs text-[#5B6D91] tabular-nums">
                             {formatTimeKo(order.createdAt)} · {getStatusLabel(order.status)}
                           </p>
-                          <h3 className="font-mono text-2xl font-extrabold text-[#0B3AA4] tabular-nums mt-0.5">
-                            {formatOrderNumber(order.orderNumber)}
-                          </h3>
-                          {order.customerLabel && (
-                            <p className="text-xs font-semibold text-[#33486E] mt-0.5">
-                              {order.customerLabel}
-                            </p>
-                          )}
+                          <div className="flex items-center gap-2.5 mt-1 flex-wrap">
+                            <h3 className="font-mono text-2xl font-extrabold text-[#0B3AA4] tabular-nums leading-none">
+                              {formatOrderNumber(order.orderNumber)}
+                            </h3>
+                            {(() => {
+                              const tableInfo = parseTableBadge(order.customerLabel);
+                              if (!tableInfo) return null;
+                              if (tableInfo.kind === 'table') {
+                                return (
+                                  <span
+                                    aria-label={tableInfo.label}
+                                    className="inline-flex items-baseline gap-1 px-3 py-1 rounded-xl bg-[#0038A8] text-white shadow-sm"
+                                  >
+                                    <span className="text-xl sm:text-2xl font-black leading-none tabular-nums">
+                                      {tableInfo.number}번
+                                    </span>
+                                    <span className="text-[10px] font-extrabold text-[#DCE6F7]">
+                                      테이블
+                                    </span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-[#EFF4FF] border border-[#BFD4FD] text-[#002060] text-sm font-extrabold">
+                                  {tableInfo.label}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         </div>
                         <span
-                          className={`text-xs font-bold ${
+                          className={`text-xs font-bold whitespace-nowrap ${
                             order.concessionReady ? 'text-[#16794C]' : 'text-[#0B3AA4]'
                           }`}
                         >

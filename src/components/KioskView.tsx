@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
   Home,
-  Minus,
-  Plus,
   Settings2,
-  ShoppingCart,
   Snowflake,
   Sparkles,
   Thermometer,
-  X,
 } from 'lucide-react';
 import { useLiveClockAndTemp } from '../hooks/useLiveClockAndTemp';
-import type { BoothOrder, CartItem, MenuItem } from '../types';
+import type { CartItem, MenuItem } from '../types';
 import {
   createDefaultKioskConfig,
   getAllBadges,
@@ -25,7 +20,6 @@ import {
   KIOSK_CATEGORIES,
   KIOSK_PAGE_SIZE,
   loadKioskConfig,
-  makeCartLineKey,
   mergeKioskMenus,
   paginateItems,
   saveKioskConfig,
@@ -34,27 +28,29 @@ import {
   type KioskCategory,
   type KioskMenuItem,
 } from '../utils/kioskConfig';
-import {
-  advanceSecretTapState,
-  FIELD_LIMITS,
-  formatOrderNumber,
-  formatTickets,
-} from '../utils/posLogic';
+import type { PassCartEntry } from '../utils/passConfig';
+import { advanceSecretTapState, formatTickets } from '../utils/posLogic';
 import { KioskAdminModal } from './KioskAdminModal';
 import { MenuIllustration } from './MenuIllustration';
 import { SetOptionModal } from './SetOptionModal';
+import { SharedCartStrip } from './SharedCartStrip';
 
 interface KioskViewProps {
   menus: MenuItem[];
-  orders: BoothOrder[];
   loading: boolean;
-  onSubmitOrder: (
-    cart: CartItem[],
-    customerLabel: string
-  ) => Promise<{ id: string; orderNumber: number }>;
   onRequestStaffAccess?: () => void;
   onSyncMenuSoldOut?: (menuId: string, soldOut: boolean) => void;
   onBackToHome?: () => void;
+  passCart: PassCartEntry[];
+  concessionCart: CartItem[];
+  onAddConcessionItem: (menu: KioskMenuItem, optionSummary?: string) => void;
+  onSyncConcessionMenus: (liveMenus: KioskMenuItem[]) => void;
+  onUpdatePassQty: (cartKey: string, nextQty: number) => void;
+  onUpdateConcessionQty: (cartKey: string, delta: number) => void;
+  onRemoveConcession: (cartKey: string) => void;
+  onClearAllCart: () => void;
+  onOpenCheckout: () => void;
+  error?: string;
 }
 
 function renderBadgeIcon(badgeId: string) {
@@ -66,12 +62,20 @@ function renderBadgeIcon(badgeId: string) {
 
 export function KioskView({
   menus,
-  orders,
   loading,
-  onSubmitOrder,
   onRequestStaffAccess,
   onSyncMenuSoldOut,
   onBackToHome,
+  passCart,
+  concessionCart,
+  onAddConcessionItem,
+  onSyncConcessionMenus,
+  onUpdatePassQty,
+  onUpdateConcessionQty,
+  onRemoveConcession,
+  onClearAllCart,
+  onOpenCheckout,
+  error,
 }: KioskViewProps) {
   const [config, setConfig] = useState<KioskAdminConfig>(() => loadKioskConfig());
   const { timeLabel, temperatureLabel } = useLiveClockAndTemp();
@@ -90,21 +94,10 @@ export function KioskView({
   };
   const [activeCategory, setActiveCategory] = useState<KioskCategory>('전체');
   const [page, setPage] = useState(1);
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [customerLabel, setCustomerLabel] = useState('');
-  const [error, setError] = useState('');
 
   // Modals
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [optionTargetMenu, setOptionTargetMenu] = useState<KioskMenuItem | null>(null);
-  const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [completedReceipt, setCompletedReceipt] = useState<{
-    orderNumber: number;
-    totalTickets: number;
-    totalItems: number;
-    offlineFallback?: boolean;
-  } | null>(null);
 
   useEffect(() => {
     saveKioskConfig(config);
@@ -119,29 +112,11 @@ export function KioskView({
 
   const mergedMenus = useMemo(() => mergeKioskMenus(menus, config), [menus, config]);
 
-  // Keep cart synced with any edited names/tickets or newly sold-out items
+  // Keep shared concession cart synced with any edited names/tickets or newly sold-out items
   useEffect(() => {
-    if (cart.length === 0) return;
-    const menuMap = new Map(mergedMenus.map((m) => [m.id, m]));
-    setCart((prev) => {
-      let changed = false;
-      const next: CartItem[] = [];
-      for (const entry of prev) {
-        const live = menuMap.get(entry.menu.id);
-        if (!live || live.soldOut) {
-          changed = true;
-          continue;
-        }
-        if (live.name !== entry.menu.name || live.ticketCount !== entry.menu.ticketCount) {
-          changed = true;
-          next.push({ ...entry, menu: live });
-        } else {
-          next.push(entry);
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [mergedMenus, cart.length]);
+    if (concessionCart.length === 0) return;
+    onSyncConcessionMenus(mergedMenus);
+  }, [mergedMenus, concessionCart.length, onSyncConcessionMenus]);
 
   const categoryMenus = useMemo(() => {
     if (activeCategory === '전체') return mergedMenus;
@@ -157,32 +132,13 @@ export function KioskView({
     if (page !== safePage) setPage(safePage);
   }, [page, safePage]);
 
-  const totalTickets = useMemo(
-    () => cart.reduce((sum, item) => sum + item.menu.ticketCount * item.qty, 0),
-    [cart]
-  );
-  const totalItems = useMemo(() => cart.reduce((sum, item) => sum + item.qty, 0), [cart]);
-
   const selectedQtyByMenuId = useMemo(() => {
     const map = new Map<string, number>();
-    for (const entry of cart) {
+    for (const entry of concessionCart) {
       map.set(entry.menu.id, (map.get(entry.menu.id) ?? 0) + entry.qty);
     }
     return map;
-  }, [cart]);
-
-  const addLineToCart = (menu: KioskMenuItem, optionSummary?: string) => {
-    const cartKey = makeCartLineKey(menu.id, optionSummary);
-    setError('');
-    setCart((prev) => {
-      const idx = prev.findIndex((item) => (item.cartKey ?? item.menu.id) === cartKey);
-      if (idx >= 0) {
-        return prev.map((item, i) => (i === idx ? { ...item, qty: item.qty + 1 } : item));
-      }
-      if (prev.length >= FIELD_LIMITS.maxOrderItems) return prev;
-      return [...prev, { menu, qty: 1, cartKey, optionSummary }];
-    });
-  };
+  }, [concessionCart]);
 
   const handleCardClick = (menu: KioskMenuItem) => {
     if (menu.soldOut) return;
@@ -191,58 +147,7 @@ export function KioskView({
       setOptionTargetMenu(menu);
       return;
     }
-    addLineToCart(menu);
-  };
-
-  const handleUpdateLineQty = (cartKey: string, delta: number) => {
-    setCart((prev) =>
-      prev
-        .map((item) =>
-          (item.cartKey ?? item.menu.id) === cartKey
-            ? { ...item, qty: item.qty + delta }
-            : item
-        )
-        .filter((item) => item.qty > 0)
-    );
-  };
-
-  const handleRemoveLine = (cartKey: string) => {
-    setCart((prev) => prev.filter((item) => (item.cartKey ?? item.menu.id) !== cartKey));
-  };
-
-  const handleConfirmOrder = async () => {
-    if (cart.length === 0 || submitting) return;
-    setSubmitting(true);
-    setError('');
-    const snapshotTickets = totalTickets;
-    const snapshotItems = totalItems;
-    try {
-      const res = await onSubmitOrder(cart, customerLabel);
-      setConfirmOrderOpen(false);
-      setCompletedReceipt({
-        orderNumber: res.orderNumber,
-        totalTickets: snapshotTickets,
-        totalItems: snapshotItems,
-      });
-    } catch {
-      // Graceful local order number fallback if Firestore is temporarily unreachable
-      const nextFallback = (orders[0]?.orderNumber ?? 0) + 1;
-      setConfirmOrderOpen(false);
-      setCompletedReceipt({
-        orderNumber: nextFallback,
-        totalTickets: snapshotTickets,
-        totalItems: snapshotItems,
-        offlineFallback: true,
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleFinishReceipt = () => {
-    setCompletedReceipt(null);
-    setCart([]);
-    setCustomerLabel('');
+    onAddConcessionItem(menu);
   };
 
   const activeSpec = optionTargetMenu ? getSetOptionSpec(optionTargetMenu) : null;
@@ -539,140 +444,18 @@ export function KioskView({
           </div>
         </section>
 
-        {/* 4) Bottom '선택 메뉴' Cart Panel */}
-        <section
-          aria-label="선택 메뉴"
-          className="mt-3 rounded-3xl bg-white p-3.5 sm:p-4 shadow-[0_10px_28px_rgba(0,21,64,0.25)] space-y-2.5"
-        >
-          {/* Cart Header */}
-          <div className="flex items-center justify-between px-0.5">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm sm:text-base font-extrabold text-[#002060] tracking-tight">
-                선택 메뉴
-              </h2>
-              {totalItems > 0 && (
-                <span className="text-xs font-extrabold text-[#0038A8] tabular-nums">
-                  {totalItems}개
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={cart.length === 0}
-              onClick={() => setCart([])}
-              className="px-3 py-1 rounded-lg bg-[#EEF2F7] hover:bg-[#DCE6F7] disabled:opacity-40 text-[11px] font-extrabold text-[#5C7099] transition-colors"
-            >
-              비우기
-            </button>
-          </div>
-
-          {/* Cart Body: Horizontal Scroll Cards + Right Checkout Block */}
-          <div className="flex flex-col sm:flex-row items-stretch gap-3">
-            {/* Left Horizontal Scroll Area */}
-            <div className="flex-1 min-w-0 flex items-stretch gap-2 overflow-x-auto pb-1 kiosk-scroll min-h-[112px]">
-              {cart.length === 0 ? (
-                <div className="flex-1 rounded-2xl border-2 border-dashed border-[#DCE6F7] bg-[#F8FAFE] flex items-center justify-center px-4 py-6 text-center">
-                  <p className="text-xs font-bold text-[#7A8FB5]">
-                    위 메뉴 카드를 눌러 담아 주세요
-                  </p>
-                </div>
-              ) : (
-                cart.map((entry) => {
-                  const key = entry.cartKey ?? entry.menu.id;
-                  return (
-                    <div
-                      key={key}
-                      className="relative w-[148px] shrink-0 rounded-2xl border border-[#DCE6F7] bg-[#F8FAFE] p-2.5 flex flex-col justify-between gap-1"
-                    >
-                      <button
-                        type="button"
-                        aria-label={`${entry.menu.name} 삭제`}
-                        onClick={() => handleRemoveLine(key)}
-                        className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-white border border-[#DCE6F7] text-[#5C7099] hover:text-[#E11D48] hover:border-[#E11D48] flex items-center justify-center"
-                      >
-                        <X className="w-3 h-3 stroke-[2.5]" />
-                      </button>
-
-                      <div className="flex items-center gap-1.5 pr-4">
-                        <MenuIllustration
-                          menuId={entry.menu.id}
-                          name={entry.menu.name}
-                          category={entry.menu.category}
-                          className="w-9 h-9 shrink-0"
-                        />
-                        <div className="min-w-0 text-left">
-                          <p className="text-[10.5px] font-extrabold text-[#0F1D3A] leading-tight line-clamp-2 break-keep">
-                            {entry.menu.name}
-                          </p>
-                          <p className="text-[10px] font-extrabold text-[#0038A8] tabular-nums mt-0.5">
-                            티켓 {formatTickets(entry.menu.ticketCount * entry.qty)}
-                          </p>
-                        </div>
-                      </div>
-
-                      {entry.optionSummary && (
-                        <p className="text-[9px] font-bold text-[#5C7099] leading-tight truncate bg-white rounded-md px-1.5 py-0.5 border border-[#E5ECF8]">
-                          {entry.optionSummary}
-                        </p>
-                      )}
-
-                      <div className="flex items-center justify-between pt-0.5">
-                        <button
-                          type="button"
-                          aria-label={`${entry.menu.name} 수량 감소`}
-                          onClick={() => handleUpdateLineQty(key, -1)}
-                          className="w-6 h-6 rounded-lg bg-[#0038A8] hover:bg-[#002060] text-white flex items-center justify-center"
-                        >
-                          <Minus className="w-3 h-3 stroke-[3]" />
-                        </button>
-                        <span className="text-xs font-extrabold tabular-nums text-[#002060]">
-                          {entry.qty}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`${entry.menu.name} 수량 증가`}
-                          onClick={() => handleUpdateLineQty(key, 1)}
-                          className="w-6 h-6 rounded-lg bg-[#0038A8] hover:bg-[#002060] text-white flex items-center justify-center"
-                        >
-                          <Plus className="w-3 h-3 stroke-[3]" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Right Payment Summary Column */}
-            <div className="sm:w-[154px] shrink-0 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-2 sm:border-l sm:border-[#DCE6F7] sm:pl-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#EDF2FA]">
-              <div className="text-left sm:text-right">
-                <p className="text-[11px] font-bold text-[#5C7099]">총 티켓</p>
-                <p
-                  data-testid="kiosk-total-tickets"
-                  className="text-xl sm:text-2xl font-extrabold text-[#0038A8] tabular-nums tracking-tight leading-tight"
-                >
-                  티켓 {formatTickets(totalTickets)}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={cart.length === 0}
-                onClick={() => setConfirmOrderOpen(true)}
-                className="h-12 sm:h-14 px-5 sm:px-3 rounded-2xl bg-[#002060] hover:bg-[#001540] disabled:bg-[#B7C7E4] disabled:cursor-not-allowed text-white text-sm font-extrabold tracking-tight flex items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,32,96,0.3)] transition-colors shrink-0"
-              >
-                <ShoppingCart className="w-4 h-4 stroke-[2.5]" />
-                <span>주문하기</span>
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <p role="alert" className="text-xs font-extrabold text-[#E11D48] px-1">
-              {error}
-            </p>
-          )}
-        </section>
+        {/* 4) Bottom Shared '선택 메뉴' Cart Panel */}
+        <SharedCartStrip
+          passCart={passCart}
+          concessionCart={concessionCart}
+          emptyMessage="위 메뉴 카드를 눌러 담아 주세요"
+          onUpdatePassQty={onUpdatePassQty}
+          onUpdateConcessionQty={onUpdateConcessionQty}
+          onRemoveConcession={onRemoveConcession}
+          onClearAll={onClearAllCart}
+          onCheckout={onOpenCheckout}
+          error={error}
+        />
       </div>
 
       {/* Set Option Modal */}
@@ -682,13 +465,13 @@ export function KioskView({
           spec={activeSpec}
           onClose={() => setOptionTargetMenu(null)}
           onConfirm={(optionSummary) => {
-            addLineToCart(optionTargetMenu, optionSummary);
+            onAddConcessionItem(optionTargetMenu, optionSummary);
             setOptionTargetMenu(null);
           }}
         />
       )}
 
-      {/* Kiosk Admin Settings Modal (opened via 24.0 badge) */}
+      {/* Kiosk Admin Settings Modal (opened via clock/temp badge) */}
       <KioskAdminModal
         open={adminModalOpen}
         menus={mergedMenus}
@@ -698,163 +481,6 @@ export function KioskView({
         onResetConfig={() => setConfig(createDefaultKioskConfig())}
         onSyncMenuSoldOut={onSyncMenuSoldOut}
       />
-
-      {/* Order Receipt Confirmation Modal */}
-      {confirmOrderOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="kiosk-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#001540]/70 p-4 backdrop-blur-[2px]"
-          onClick={() => !submitting && setConfirmOrderOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl bg-white overflow-hidden shadow-2xl animate-subtle-enter"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bg-gradient-to-r from-[#002F87] to-[#0038A8] text-white px-5 py-4 flex items-center justify-between">
-              <h2 id="kiosk-confirm-title" className="text-lg font-extrabold tracking-tight">
-                주문 내역 확인
-              </h2>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setConfirmOrderOpen(false)}
-                aria-label="닫기"
-                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <ul className="divide-y divide-[#EDF2FA] max-h-[240px] overflow-y-auto kiosk-scroll pr-1">
-                {cart.map((entry) => (
-                  <li
-                    key={entry.cartKey ?? entry.menu.id}
-                    className="py-2.5 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-[#0F1D3A] leading-snug">
-                        {entry.menu.name}{' '}
-                        <span className="text-[#0038A8] tabular-nums">×{entry.qty}</span>
-                      </p>
-                      {entry.optionSummary && (
-                        <p className="text-xs font-bold text-[#5C7099] mt-0.5">
-                          옵션: {entry.optionSummary}
-                        </p>
-                      )}
-                    </div>
-                    <span className="text-sm font-extrabold text-[#0038A8] tabular-nums shrink-0">
-                      티켓 {formatTickets(entry.menu.ticketCount * entry.qty)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div>
-                <label
-                  htmlFor="kiosk-caller-label"
-                  className="block text-xs font-extrabold text-[#002060] mb-1"
-                >
-                  호출명 / 메모 (선택)
-                </label>
-                <input
-                  id="kiosk-caller-label"
-                  type="text"
-                  maxLength={FIELD_LIMITS.customerLabelMax}
-                  value={customerLabel}
-                  onChange={(e) => setCustomerLabel(e.target.value)}
-                  placeholder="예: 3학년 9반 김민수"
-                  className="w-full h-11 px-3.5 rounded-xl border-2 border-[#DCE6F7] bg-[#F8FAFE] text-sm font-bold text-[#0F1D3A] focus:outline-none focus:border-[#0038A8] focus:bg-white"
-                />
-              </div>
-
-              <div className="rounded-2xl bg-[#EFF4FF] border border-[#BFD4FD] px-4 py-3 flex items-center justify-between">
-                <span className="text-sm font-extrabold text-[#002060]">
-                  총 사용 티켓 ({totalItems}개)
-                </span>
-                <span className="text-2xl font-extrabold text-[#0038A8] tabular-nums">
-                  티켓 {formatTickets(totalTickets)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmOrderOpen(false)}
-                  className="px-5 h-12 rounded-2xl bg-[#DCE6F7] hover:bg-[#CBD9F2] text-[#002060] text-sm font-extrabold"
-                >
-                  취소
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleConfirmOrder()}
-                  className="flex-1 h-12 rounded-2xl bg-[#002060] hover:bg-[#001540] disabled:bg-[#B7C7E4] text-white text-sm font-extrabold transition-colors"
-                >
-                  {submitting ? '주문 전송 중...' : '주문 확정'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Order Completed Modal */}
-      {completedReceipt && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="kiosk-done-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#001540]/72 p-4 backdrop-blur-[2px]"
-        >
-          <div className="w-full max-w-sm rounded-3xl bg-white p-7 text-center shadow-2xl animate-subtle-enter">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EFF4FF] text-[#0038A8] flex items-center justify-center mb-4">
-              <CheckCircle2 className="w-9 h-9 stroke-[2.4]" />
-            </div>
-            <h2 id="kiosk-done-title" className="text-xl font-extrabold text-[#002060] tracking-tight">
-              주문이 완료되었습니다
-            </h2>
-            <p className="text-xs font-bold text-[#5C7099] mt-1.5">
-              {completedReceipt.offlineFallback
-                ? '카운터에서 아래 주문 번호를 말씀해 주세요.'
-                : '카운터에 주문이 전송되었습니다. 티켓을 제출해 주세요.'}
-            </p>
-
-            <div className="my-5 rounded-2xl bg-gradient-to-b from-[#002F87] to-[#0038A8] text-white py-5 px-4 shadow-md">
-              <p className="text-[11px] font-bold text-[#DCE6F7] mb-1">주문 번호</p>
-              <p className="font-mono text-5xl font-extrabold tracking-tight tabular-nums">
-                {formatOrderNumber(completedReceipt.orderNumber)}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-[#F4F7FC] p-3 mb-5">
-              <div>
-                <p className="text-[10px] font-bold text-[#5C7099]">주문 수량</p>
-                <p className="text-sm font-extrabold text-[#0F1D3A] tabular-nums mt-0.5">
-                  {completedReceipt.totalItems}개
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-[#5C7099]">총 사용 티켓</p>
-                <p className="text-sm font-extrabold text-[#0038A8] tabular-nums mt-0.5">
-                  티켓 {formatTickets(completedReceipt.totalTickets)}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleFinishReceipt}
-              className="w-full h-12 rounded-2xl bg-[#002060] hover:bg-[#001540] text-white text-sm font-extrabold transition-colors"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

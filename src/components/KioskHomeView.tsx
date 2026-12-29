@@ -3,23 +3,30 @@ import {
   ArrowRight,
   Clock,
   Home,
+  ShoppingCart,
   Thermometer,
   Ticket,
   UtensilsCrossed,
 } from 'lucide-react';
 import { useLiveClockAndTemp } from '../hooks/useLiveClockAndTemp';
-import { advanceSecretTapState } from '../utils/posLogic';
+import { advanceSecretTapState, formatTickets } from '../utils/posLogic';
 
 interface KioskHomeViewProps {
   onOpenPassKiosk: () => void;
   onOpenConcessionKiosk: () => void;
   onRequestStaffAccess?: () => void;
+  cartCount?: number;
+  totalTickets?: number;
+  onOpenCheckout?: () => void;
 }
 
 export function KioskHomeView({
   onOpenPassKiosk,
   onOpenConcessionKiosk,
   onRequestStaffAccess,
+  cartCount = 0,
+  totalTickets = 0,
+  onOpenCheckout,
 }: KioskHomeViewProps) {
   const { timeLabel, temperatureLabel } = useLiveClockAndTemp();
   const homeTapRef = useRef({ count: 0, lastTapAt: 0 });
@@ -138,6 +145,25 @@ export function KioskHomeView({
               </div>
             </button>
           </div>
+
+          {cartCount > 0 && onOpenCheckout && (
+            <div className="w-full mt-5 rounded-2xl bg-white/95 shadow-[0_10px_24px_rgba(0,21,64,0.24)] p-3 sm:px-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-[#5C7099]">현재 담긴 메뉴</p>
+                <p className="text-sm sm:text-base font-extrabold text-[#002060] tabular-nums">
+                  {cartCount}개 · <span className="text-[#0038A8]">티켓 {formatTickets(totalTickets)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCheckout}
+                className="h-11 px-4 rounded-xl bg-[#002060] hover:bg-[#001540] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              >
+                <ShoppingCart className="w-4 h-4 stroke-[2.5]" />
+                <span>주문하기</span>
+              </button>
+            </div>
+          )}
         </main>
 
         {/* Bottom Subtle Guide (no staff links visible) */}

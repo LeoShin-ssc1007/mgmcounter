@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Monitor, ShieldCheck, UtensilsCrossed, X } from 'lucide-react';
 import { AdminPinModal } from './components/AdminPinModal';
 import { AdminView } from './components/AdminView';
@@ -7,6 +7,7 @@ import { CounterPosView } from './components/CounterPosView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KioskHomeView } from './components/KioskHomeView';
 import { KioskView } from './components/KioskView';
+import { OrderCompletedModal, OrderConfirmModal } from './components/OrderConfirmModal';
 import { PassKioskView } from './components/PassKioskView';
 import { TopBar } from './components/TopBar';
 import {
@@ -33,7 +34,20 @@ import {
   updateMenuItem,
 } from './services/boothService';
 import type { AppMode, BoothOrder, BoothStats, CartItem, MenuItem, TeamId, TicketLog } from './types';
-import { summarizeOrdersByChannel } from './utils/posLogic';
+import { makeCartLineKey, type KioskMenuItem } from './utils/kioskConfig';
+import {
+  buildPassCartKey,
+  buildPassOptionSummary,
+  expandPassCartToOrderCart,
+  type PassCartEntry,
+  type PassItemDef,
+} from './utils/passConfig';
+import {
+  FIELD_LIMITS,
+  formatSeatLabel,
+  summarizeOrdersByChannel,
+  type SeatSelection,
+} from './utils/posLogic';
 
 function BoothApp() {
   const [mode, setMode] = useState<AppMode>('kiosk');
@@ -42,6 +56,20 @@ function BoothApp() {
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinPurpose, setPinPurpose] = useState<'admin' | 'staff_switch'>('staff_switch');
   const [staffPickerOpen, setStaffPickerOpen] = useState(false);
+
+  // Shared persistent cart across 이용권 키오스크 & 매점 키오스크
+  const [passCart, setPassCart] = useState<PassCartEntry[]>([]);
+  const [concessionCart, setConcessionCart] = useState<CartItem[]>([]);
+  const [selectedSeat, setSelectedSeat] = useState<SeatSelection>(null);
+  const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState('');
+  const [completedReceipt, setCompletedReceipt] = useState<{
+    orderNumber: number;
+    totalTickets: number;
+    totalItems: number;
+    seat: SeatSelection;
+  } | null>(null);
 
   const [menus, setMenus] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<BoothOrder[]>([]);
@@ -140,6 +168,136 @@ function BoothApp() {
 
   const handleKioskSubmit = (cart: CartItem[], customerLabel: string) =>
     createOrder({ cart, source: 'kiosk', customerLabel });
+
+  const handleAddPassEntry = useCallback(
+    (pass: PassItemDef, selectedOptions: PassCartEntry['selectedOptions']) => {
+      const cartKey = buildPassCartKey(pass.id, selectedOptions);
+      const optionSummary = buildPassOptionSummary(selectedOptions) || undefined;
+      setOrderError('');
+      setPassCart((prev) => {
+        const idx = prev.findIndex((e) => e.cartKey === cartKey);
+        if (idx >= 0) {
+          return prev.map((e, i) => (i === idx ? { ...e, qty: e.qty + 1 } : e));
+        }
+        return [...prev, { cartKey, pass, qty: 1, selectedOptions, optionSummary }];
+      });
+    },
+    []
+  );
+
+  const handleUpdatePassQty = useCallback((cartKey: string, nextQty: number) => {
+    setPassCart((prev) =>
+      nextQty <= 0
+        ? prev.filter((e) => e.cartKey !== cartKey)
+        : prev.map((e) => (e.cartKey === cartKey ? { ...e, qty: nextQty } : e))
+    );
+  }, []);
+
+  const handleAddConcessionItem = useCallback((menu: KioskMenuItem, optionSummary?: string) => {
+    const cartKey = makeCartLineKey(menu.id, optionSummary);
+    setOrderError('');
+    setConcessionCart((prev) => {
+      const idx = prev.findIndex((item) => (item.cartKey ?? item.menu.id) === cartKey);
+      if (idx >= 0) {
+        return prev.map((item, i) => (i === idx ? { ...item, qty: item.qty + 1 } : item));
+      }
+      if (prev.length >= FIELD_LIMITS.maxOrderItems) return prev;
+      return [...prev, { menu, qty: 1, cartKey, optionSummary }];
+    });
+  }, []);
+
+  const handleSyncConcessionMenus = useCallback((liveMenus: KioskMenuItem[]) => {
+    const menuMap = new Map(liveMenus.map((m) => [m.id, m]));
+    setConcessionCart((prev) => {
+      let changed = false;
+      const next: CartItem[] = [];
+      for (const entry of prev) {
+        const live = menuMap.get(entry.menu.id);
+        if (!live || live.soldOut) {
+          changed = true;
+          continue;
+        }
+        if (live.name !== entry.menu.name || live.ticketCount !== entry.menu.ticketCount) {
+          changed = true;
+          next.push({ ...entry, menu: live });
+        } else {
+          next.push(entry);
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const handleUpdateConcessionQty = useCallback((cartKey: string, delta: number) => {
+    setConcessionCart((prev) =>
+      prev
+        .map((item) =>
+          (item.cartKey ?? item.menu.id) === cartKey
+            ? { ...item, qty: item.qty + delta }
+            : item
+        )
+        .filter((item) => item.qty > 0)
+    );
+  }, []);
+
+  const handleRemoveConcession = useCallback((cartKey: string) => {
+    setConcessionCart((prev) =>
+      prev.filter((item) => (item.cartKey ?? item.menu.id) !== cartKey)
+    );
+  }, []);
+
+  const handleClearAllCart = useCallback(() => {
+    setPassCart([]);
+    setConcessionCart([]);
+    setOrderError('');
+  }, []);
+
+  const sharedTotals = useMemo(() => {
+    const totalItems =
+      passCart.reduce((sum, e) => sum + e.qty, 0) +
+      concessionCart.reduce((sum, e) => sum + e.qty, 0);
+    const totalTickets =
+      passCart.reduce((sum, e) => sum + e.pass.ticketCount * e.qty, 0) +
+      concessionCart.reduce((sum, e) => sum + e.menu.ticketCount * e.qty, 0);
+    return { totalItems, totalTickets };
+  }, [passCart, concessionCart]);
+
+  const handleOpenCheckout = useCallback(() => {
+    if (passCart.length === 0 && concessionCart.length === 0) return;
+    setOrderError('');
+    setConfirmOrderOpen(true);
+  }, [passCart.length, concessionCart.length]);
+
+  const handleConfirmUnifiedOrder = async () => {
+    if (selectedSeat === null || orderSubmitting) return;
+    const expandedPass = expandPassCartToOrderCart(passCart);
+    const combinedCart = [...expandedPass, ...concessionCart];
+    if (combinedCart.length === 0) return;
+
+    setOrderSubmitting(true);
+    setOrderError('');
+    const snapshotItems = sharedTotals.totalItems;
+    const snapshotTickets = sharedTotals.totalTickets;
+    const snapshotSeat = selectedSeat;
+
+    try {
+      const res = await handleKioskSubmit(combinedCart, formatSeatLabel(selectedSeat));
+      setConfirmOrderOpen(false);
+      setPassCart([]);
+      setConcessionCart([]);
+      setSelectedSeat(null);
+      setCompletedReceipt({
+        orderNumber: res.orderNumber,
+        totalTickets: snapshotTickets,
+        totalItems: snapshotItems,
+        seat: snapshotSeat,
+      });
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : '주문을 접수하지 못했습니다.');
+    } finally {
+      setOrderSubmitting(false);
+    }
+  };
 
   const handleCounterDirectSale = (cart: CartItem[], team: TeamId, customerLabel: string) =>
     createOrder({ cart, source: 'counter', customerLabel, immediateTeam: team });
@@ -249,28 +407,67 @@ function BoothApp() {
             onOpenPassKiosk={() => setKioskScreen('pass')}
             onOpenConcessionKiosk={() => setKioskScreen('concession')}
             onRequestStaffAccess={handleRequestStaffAccess}
+            cartCount={sharedTotals.totalItems}
+            totalTickets={sharedTotals.totalTickets}
+            onOpenCheckout={handleOpenCheckout}
           />
         )}
 
         {kioskScreen === 'pass' && (
           <PassKioskView
             onBackToHome={() => setKioskScreen('home')}
-            onSubmitOrder={handleKioskSubmit}
             onRequestStaffAccess={handleRequestStaffAccess}
+            passCart={passCart}
+            concessionCart={concessionCart}
+            onAddPassEntry={handleAddPassEntry}
+            onUpdatePassQty={handleUpdatePassQty}
+            onUpdateConcessionQty={handleUpdateConcessionQty}
+            onRemoveConcession={handleRemoveConcession}
+            onClearAllCart={handleClearAllCart}
+            onOpenCheckout={handleOpenCheckout}
+            error={orderError}
           />
         )}
 
         {kioskScreen === 'concession' && (
           <KioskView
             menus={menus}
-            orders={orders}
             loading={loading}
-            onSubmitOrder={handleKioskSubmit}
             onRequestStaffAccess={handleRequestStaffAccess}
             onSyncMenuSoldOut={handleSyncMenuSoldOut}
             onBackToHome={() => setKioskScreen('home')}
+            passCart={passCart}
+            concessionCart={concessionCart}
+            onAddConcessionItem={handleAddConcessionItem}
+            onSyncConcessionMenus={handleSyncConcessionMenus}
+            onUpdatePassQty={handleUpdatePassQty}
+            onUpdateConcessionQty={handleUpdateConcessionQty}
+            onRemoveConcession={handleRemoveConcession}
+            onClearAllCart={handleClearAllCart}
+            onOpenCheckout={handleOpenCheckout}
+            error={orderError}
           />
         )}
+
+        <OrderConfirmModal
+          open={confirmOrderOpen}
+          passCart={passCart}
+          concessionCart={concessionCart}
+          selectedSeat={selectedSeat}
+          onSelectSeat={setSelectedSeat}
+          submitting={orderSubmitting}
+          error={orderError}
+          onClose={() => setConfirmOrderOpen(false)}
+          onConfirm={() => void handleConfirmUnifiedOrder()}
+        />
+
+        <OrderCompletedModal
+          receipt={completedReceipt}
+          onClose={() => {
+            setCompletedReceipt(null);
+            setKioskScreen('home');
+          }}
+        />
 
         <AdminPinModal
           open={pinModalOpen}
