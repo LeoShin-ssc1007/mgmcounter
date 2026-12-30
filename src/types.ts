@@ -85,5 +85,6 @@ export interface TableState {
   tableNumber: 1 | 2 | 3 | 4 | 5;
   occupied: boolean;
   orderNumber: number;
+  guestCount?: number;
   updatedAt: number;
 }

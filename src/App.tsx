@@ -57,7 +57,7 @@ import {
   type PassItemDef,
 } from './utils/passConfig';
 import {
-  buildTableOccupancyMap,
+  buildEffectiveTableOccupancyMap,
   FIELD_LIMITS,
   formatSeatLabel,
   isTableOccupied,
@@ -154,8 +154,8 @@ function BoothApp() {
   }, []);
 
   const occupiedTablesMap = useMemo(
-    () => buildTableOccupancyMap(tableStates),
-    [tableStates]
+    () => buildEffectiveTableOccupancyMap(tableStates, orders),
+    [tableStates, orders]
   );
 
   // If another customer/device claims the currently selected table, clear selection and notify

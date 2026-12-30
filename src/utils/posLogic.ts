@@ -412,6 +412,16 @@ export function tableDocId(num: SeatNumber): string {
   return `table_${num}`;
 }
 
+export function getTableRecommendedCapacity(num: SeatNumber): {
+  capacity: 2 | 4;
+  label: string;
+} {
+  if (num === 4 || num === 5) {
+    return { capacity: 2, label: '2인용 권장' };
+  }
+  return { capacity: 4, label: '4인용 권장' };
+}
+
 export function buildTableOccupancyMap(tables: TableState[]): Map<SeatNumber, TableState> {
   const map = new Map<SeatNumber, TableState>();
   for (const t of tables) {
@@ -419,6 +429,73 @@ export function buildTableOccupancyMap(tables: TableState[]): Map<SeatNumber, Ta
       map.set(t.tableNumber, t);
     }
   }
+  return map;
+}
+
+export function buildEffectiveTableOccupancyMap(
+  tables: TableState[],
+  orders: BoothOrder[]
+): Map<SeatNumber, TableState> {
+  const map = buildTableOccupancyMap(tables);
+  const ordered = [...orders].sort(
+    (a, b) => a.createdAt - b.createdAt || a.orderNumber - b.orderNumber
+  );
+
+  for (const order of ordered) {
+    if (order.status === 'cancelled') continue;
+    const badge = parseTableBadge(order.customerLabel);
+    if (!badge || badge.kind !== 'table') continue;
+    const num = Number(badge.number);
+    if (!Number.isInteger(num) || num < 1 || num > 5) continue;
+    const seat = num as SeatNumber;
+    const orderGuests = Math.max(0, Math.min(50, Math.floor(order.visitorCount ?? 0)));
+    const existing = map.get(seat);
+
+    if (!existing) {
+      map.set(seat, {
+        tableNumber: seat,
+        occupied: true,
+        orderNumber: order.orderNumber,
+        guestCount: orderGuests,
+        updatedAt: order.createdAt,
+      });
+      continue;
+    }
+
+    if (!existing.occupied) {
+      // Respect Counter POS "비우기" unless this order was placed strictly after clearing.
+      if (order.createdAt > existing.updatedAt) {
+        map.set(seat, {
+          tableNumber: seat,
+          occupied: true,
+          orderNumber: order.orderNumber,
+          guestCount: orderGuests,
+          updatedAt: order.createdAt,
+        });
+      }
+      continue;
+    }
+
+    if (existing.orderNumber === order.orderNumber) {
+      const mergedGuests = Math.max(
+        Math.max(0, Math.min(50, Math.floor(existing.guestCount ?? 0))),
+        orderGuests
+      );
+      map.set(seat, {
+        ...existing,
+        guestCount: mergedGuests,
+      });
+    } else if (existing.orderNumber === 0 && order.createdAt > existing.updatedAt) {
+      map.set(seat, {
+        tableNumber: seat,
+        occupied: true,
+        orderNumber: order.orderNumber,
+        guestCount: orderGuests,
+        updatedAt: order.createdAt,
+      });
+    }
+  }
+
   return map;
 }
 

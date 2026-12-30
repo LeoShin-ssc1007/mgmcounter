@@ -15,6 +15,7 @@ export const MENU_PHOTO_ASSETS = {
   lemonAde: '/assets/aistudio/image_f184c3f1.png',
   spicyShrimp: '/assets/aistudio/image_f8f37dc9.png',
   squidHouse: '/assets/aistudio/image_1c636b9f.png',
+  postick: '/assets/aistudio/________0d379c3d.jpeg',
 } as const;
 
 interface SinglePhotoSpec {
@@ -57,7 +58,13 @@ function resolveSinglePhoto(menuId: string, name: string): SinglePhotoSpec | nul
       jumboBadgeColor: 'bg-[#F97316]',
     };
   }
-  if (key.includes('쌰갈치') || key.includes('자갈치') || key.includes('포스틱') || key.includes('postick')) {
+  if (key.includes('포스틱') || key.includes('postick')) {
+    return {
+      src: MENU_PHOTO_ASSETS.postick,
+      fit: 'contain',
+    };
+  }
+  if (key.includes('쌰갈치') || key.includes('자갈치')) {
     return {
       src: MENU_PHOTO_ASSETS.jagalchi,
       fit: 'contain',

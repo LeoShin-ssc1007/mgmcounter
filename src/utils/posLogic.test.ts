@@ -434,6 +434,76 @@ test('tableDocId, buildTableOccupancyMap, isTableOccupied, and getTableStatusLab
   assert.equal(getTableStatusLabel(undefined), '빈 테이블');
 });
 
+test('getTableRecommendedCapacity and buildEffectiveTableOccupancyMap auto-occupy from orders and merge guestCount', async () => {
+  const {
+    getTableRecommendedCapacity,
+    buildEffectiveTableOccupancyMap,
+    isTableOccupied,
+  } = await import('./posLogic.ts');
+
+  assert.equal(getTableRecommendedCapacity(1).label, '4인용 권장');
+  assert.equal(getTableRecommendedCapacity(2).label, '4인용 권장');
+  assert.equal(getTableRecommendedCapacity(3).label, '4인용 권장');
+  assert.equal(getTableRecommendedCapacity(4).label, '2인용 권장');
+  assert.equal(getTableRecommendedCapacity(5).label, '2인용 권장');
+
+  const mkOrder = (overrides: Partial<BoothOrder>): BoothOrder => ({
+    id: 'ord_1',
+    orderNumber: 1,
+    source: 'kiosk',
+    status: 'waiting_accept',
+    customerLabel: '1번 테이블',
+    items: [],
+    hasCounter: true,
+    hasConcession: false,
+    totalAmount: 0,
+    totalTickets: 2,
+    team: 'none',
+    concessionReady: false,
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...overrides,
+  });
+
+  const tables = [
+    // Table 2 was cleared at t=5000
+    { tableNumber: 2 as const, occupied: false, orderNumber: 0, guestCount: 0, updatedAt: 5000 },
+    // Table 3 is occupied by order #30 with 0 guests stored on tableState yet
+    { tableNumber: 3 as const, occupied: true, orderNumber: 30, guestCount: 0, updatedAt: 3000 },
+    // Table 4 was cleared at t=2000, then a newer order #40 arrived at t=4000
+    { tableNumber: 4 as const, occupied: false, orderNumber: 0, guestCount: 0, updatedAt: 2000 },
+  ];
+
+  const orders: BoothOrder[] = [
+    // Table 1 has NO tableState doc -> must auto-occupy
+    mkOrder({ id: 'o1', orderNumber: 10, customerLabel: '1번 테이블', status: 'waiting_accept', visitorCount: 0, createdAt: 1000 }),
+    // Table 2 has older order BEFORE clear -> must stay empty
+    mkOrder({ id: 'o2', orderNumber: 20, customerLabel: '2번 테이블', status: 'completed', visitorCount: 2, createdAt: 3000 }),
+    // Table 3 matches order #30 with visitorCount=3 -> must merge guestCount=3
+    mkOrder({ id: 'o3', orderNumber: 30, customerLabel: '3번 테이블', status: 'completed', visitorCount: 3, createdAt: 2500 }),
+    // Table 4 has newer order AFTER clear -> must auto-occupy
+    mkOrder({ id: 'o4', orderNumber: 40, customerLabel: '4번 테이블', status: 'accepted', visitorCount: 2, createdAt: 4000 }),
+    // Table 5 has cancelled order -> must stay empty
+    mkOrder({ id: 'o5', orderNumber: 50, customerLabel: '5번 테이블', status: 'cancelled', visitorCount: 4, createdAt: 6000 }),
+  ];
+
+  const effective = buildEffectiveTableOccupancyMap(tables, orders);
+
+  assert.equal(isTableOccupied(effective, 1), true);
+  assert.equal(effective.get(1)?.orderNumber, 10);
+
+  assert.equal(isTableOccupied(effective, 2), false);
+
+  assert.equal(isTableOccupied(effective, 3), true);
+  assert.equal(effective.get(3)?.guestCount, 3);
+
+  assert.equal(isTableOccupied(effective, 4), true);
+  assert.equal(effective.get(4)?.orderNumber, 40);
+  assert.equal(effective.get(4)?.guestCount, 2);
+
+  assert.equal(isTableOccupied(effective, 5), false);
+});
+
 test('calculateFinalSettlement computes top menus, ties, ticket totals, and concession delivered count', async () => {
   const { calculateFinalSettlement } = await import('./posLogic.ts');
 

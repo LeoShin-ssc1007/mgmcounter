@@ -91,11 +91,12 @@ service cloud.firestore {
 
     function isValidTableState(data, tableId) {
       return data.keys().hasAll(['tableNumber', 'occupied', 'orderNumber', 'updatedAt'])
-        && data.keys().hasOnly(['tableNumber', 'occupied', 'orderNumber', 'updatedAt'])
+        && data.keys().hasOnly(['tableNumber', 'occupied', 'orderNumber', 'guestCount', 'updatedAt'])
         && data.tableNumber is int && data.tableNumber >= 1 && data.tableNumber <= 5
         && tableId == 'table_' + string(data.tableNumber)
         && data.occupied is bool
         && data.orderNumber is number && data.orderNumber >= 0 && data.orderNumber <= 999999
+        && (!('guestCount' in data) || (data.guestCount is number && data.guestCount >= 0 && data.guestCount <= 50))
         && data.updatedAt is timestamp;
     }
 
@@ -207,7 +208,7 @@ service cloud.firestore {
         && isValidTableState(incoming(), tableId)
         && incoming().tableNumber == existing().tableNumber
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['occupied', 'orderNumber', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['occupied', 'orderNumber', 'guestCount', 'updatedAt']);
       allow delete: if false;
     }
   }

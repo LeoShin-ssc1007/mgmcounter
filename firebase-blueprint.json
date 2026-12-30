@@ -215,6 +215,10 @@
           "type": "number",
           "description": "점유 중인 주문 번호 (빈 테이블 또는 수동 시 0)"
         },
+        "guestCount": {
+          "type": "number",
+          "description": "체크된 인원수 (0~50명)"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

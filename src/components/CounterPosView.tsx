@@ -9,6 +9,7 @@ import {
   Send,
   Store,
   Trash2,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -22,7 +23,7 @@ import type {
   TeamId,
 } from '../types';
 import {
-  buildTableOccupancyMap,
+  buildEffectiveTableOccupancyMap,
   calculateCartTotals,
   calculateOrderHeadcountTotal,
   calculateTeamTicketTotals,
@@ -31,6 +32,7 @@ import {
   formatTickets,
   formatTimeKo,
   getStatusLabel,
+  getTableRecommendedCapacity,
   getTableStatusLabel,
   getZoneLabel,
   isTableOccupied,
@@ -113,7 +115,10 @@ export function CounterPosView({
     [orders]
   );
 
-  const tableMap = useMemo(() => buildTableOccupancyMap(tableStates), [tableStates]);
+  const tableMap = useMemo(
+    () => buildEffectiveTableOccupancyMap(tableStates, orders),
+    [tableStates, orders]
+  );
   const occupiedTableCount = useMemo(
     () => SEAT_NUMBERS.filter((num) => isTableOccupied(tableMap, num)).length,
     [tableMap]
@@ -403,6 +408,11 @@ export function CounterPosView({
                     const state = tableMap.get(num);
                     const occupied = isTableOccupied(tableMap, num);
                     const active = selectedTableNum === num;
+                    const capacity = getTableRecommendedCapacity(num);
+                    const guestCount = occupied ? Math.max(0, Math.floor(state?.guestCount ?? 0)) : 0;
+                    const visibleIcons = guestCount > 6 ? 5 : guestCount;
+                    const overflow = guestCount - visibleIcons;
+
                     return (
                       <button
                         key={num}
@@ -410,36 +420,69 @@ export function CounterPosView({
                         data-testid={`counter-table-${num}`}
                         onClick={() => setSelectedTableNum(num)}
                         aria-pressed={active}
-                        className={`relative w-full h-14 sm:h-[58px] rounded-xl border-2 flex items-center justify-between px-3 transition-all ${
+                        className={`relative w-full min-h-[66px] sm:min-h-[70px] rounded-xl border-2 flex items-center justify-between px-3 py-2 transition-all ${
                           occupied
-                            ? 'bg-[#0038A8] border-[#002060] text-white shadow-sm'
-                            : 'bg-white border-[#BFD4FD] hover:border-[#0038A8] text-[#002060]'
-                        } ${active ? 'ring-4 ring-[#0038A8]/25 scale-[1.01]' : ''}`}
+                            ? 'bg-[#3182F6] border-[#1B64DA] text-white shadow-sm'
+                            : 'bg-white border-[#E5E8EB] hover:border-[#3182F6] text-[#191F28]'
+                        } ${active ? 'ring-4 ring-[#3182F6]/25 scale-[1.01]' : ''}`}
                       >
-                        <span className="flex items-baseline gap-0.5">
-                          <span className="text-xl font-black leading-none tabular-nums">
-                            {num}
+                        <span className="flex flex-col items-start leading-tight">
+                          <span className="flex items-baseline gap-0.5">
+                            <span className="text-xl font-black leading-none tabular-nums">
+                              {num}
+                            </span>
+                            <span
+                              className={`text-[10px] font-extrabold ${
+                                occupied ? 'text-[#DBEAFE]' : 'text-[#6B7684]'
+                              }`}
+                            >
+                              번
+                            </span>
                           </span>
                           <span
-                            className={`text-[10px] font-extrabold ${
-                              occupied ? 'text-[#DCE6F7]' : 'text-[#5C7099]'
+                            className={`text-[10px] font-bold mt-0.5 ${
+                              occupied ? 'text-[#DBEAFE]' : 'text-[#8B95A1]'
                             }`}
                           >
-                            번
+                            {capacity.label}
                           </span>
                         </span>
-                        <span className="text-right leading-tight">
+                        <span className="text-right leading-tight flex flex-col items-end">
                           <span
                             className={`block text-[11px] font-extrabold ${
-                              occupied ? 'text-white' : 'text-[#16794C]'
+                              occupied ? 'text-white' : 'text-[#059669]'
                             }`}
                           >
                             {getTableStatusLabel(state)}
                           </span>
-                          {occupied && state && state.orderNumber > 0 && (
-                            <span className="block text-[10px] font-bold text-[#DCE6F7] tabular-nums">
-                              {formatOrderNumber(state.orderNumber)}
+                          {occupied && guestCount > 0 ? (
+                            <span
+                              data-testid={`counter-table-${num}-guests`}
+                              className="inline-flex items-center gap-0.5 mt-0.5 text-[#EFF6FF]"
+                              aria-label={`${guestCount}명`}
+                            >
+                              <span className="inline-flex items-center -space-x-0.5">
+                                {Array.from({ length: visibleIcons }).map((_, idx) => (
+                                  <User key={idx} className="w-3 h-3 stroke-[2.5]" />
+                                ))}
+                              </span>
+                              {overflow > 0 && (
+                                <span className="text-[9px] font-black tabular-nums">
+                                  +{overflow}
+                                </span>
+                              )}
+                              <span className="text-[10px] font-extrabold tabular-nums ml-0.5">
+                                {guestCount}명
+                              </span>
                             </span>
+                          ) : (
+                            occupied &&
+                            state &&
+                            state.orderNumber > 0 && (
+                              <span className="block text-[10px] font-bold text-[#DBEAFE] tabular-nums mt-0.5">
+                                {formatOrderNumber(state.orderNumber)}
+                              </span>
+                            )
                           )}
                         </span>
                       </button>
@@ -453,11 +496,11 @@ export function CounterPosView({
                         {renderCounterTableBtn(2)}
                         {renderCounterTableBtn(1)}
                       </div>
-                      <div className="flex flex-col justify-between gap-2.5 pt-5">
+                      <div className="flex flex-col justify-between gap-2.5 pt-6">
                         {renderCounterTableBtn(5)}
                         {renderCounterTableBtn(4)}
-                        <div className="w-full h-14 sm:h-[58px] rounded-xl bg-[#002060] text-white border-2 border-[#001540] flex items-center justify-center gap-1.5">
-                          <Store className="w-4 h-4 text-[#93C5FD]" />
+                        <div className="w-full min-h-[66px] sm:min-h-[70px] rounded-xl bg-[#191F28] text-white border-2 border-[#191F28] flex items-center justify-center gap-1.5">
+                          <Store className="w-4 h-4 text-[#60A5FA]" />
                           <span className="text-sm font-extrabold">카운터</span>
                         </div>
                       </div>
@@ -467,30 +510,39 @@ export function CounterPosView({
               </div>
 
               {/* Selected table action box */}
-              <div className="md:col-span-5 rounded-2xl bg-[#F8FAFE] border border-[#DCE5F5] p-4 flex flex-col justify-center min-h-[156px]">
+              <div className="md:col-span-5 rounded-2xl bg-[#F9FAFB] border border-[#E5E8EB] p-4 flex flex-col justify-center min-h-[172px]">
                 {selectedTableNum === null ? (
                   <div className="text-center space-y-1">
-                    <p className="text-sm font-extrabold text-[#0F1D3A]">
+                    <p className="text-sm font-extrabold text-[#191F28]">
                       테이블을 눌러 상태를 변경하세요
                     </p>
-                    <p className="text-xs font-semibold text-[#5B6D91]">
-                      사용 중인 테이블을 누른 뒤 <strong className="text-[#0038A8]">비우기</strong>를 누르면 빈 테이블로 바뀝니다.
+                    <p className="text-xs font-semibold text-[#6B7684]">
+                      사용 중인 테이블을 누른 뒤 <strong className="text-[#3182F6]">비우기</strong>를 누르면 빈 테이블로 바뀝니다.
                     </p>
                   </div>
                 ) : (() => {
                   const selectedState = tableMap.get(selectedTableNum);
                   const occupied = isTableOccupied(tableMap, selectedTableNum);
+                  const capacity = getTableRecommendedCapacity(selectedTableNum);
+                  const guestCount = occupied ? Math.max(0, Math.floor(selectedState?.guestCount ?? 0)) : 0;
+                  const visibleIcons = guestCount > 6 ? 5 : guestCount;
+                  const overflow = guestCount - visibleIcons;
                   return (
                     <div className="space-y-3" data-testid="counter-table-detail">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-lg font-black text-[#0F1D3A] leading-none">
-                            {selectedTableNum}번 테이블
-                          </p>
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <p className="text-lg font-black text-[#191F28] leading-none">
+                              {selectedTableNum}번 테이블
+                            </p>
+                            <span className="text-xs font-bold text-[#6B7684]">
+                              {capacity.label}
+                            </span>
+                          </div>
                           <p
                             data-testid="counter-table-status"
                             className={`text-xs font-extrabold mt-1.5 ${
-                              occupied ? 'text-[#0038A8]' : 'text-[#16794C]'
+                              occupied ? 'text-[#3182F6]' : 'text-[#059669]'
                             }`}
                           >
                             {occupied
@@ -499,12 +551,32 @@ export function CounterPosView({
                                 : '사용 중 (수동 표시)'
                               : '빈 테이블'}
                           </p>
+                          {occupied && guestCount > 0 && (
+                            <div
+                              data-testid="counter-table-detail-guests"
+                              className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-1 text-[#1B64DA]"
+                            >
+                              <span className="inline-flex items-center -space-x-0.5">
+                                {Array.from({ length: visibleIcons }).map((_, idx) => (
+                                  <User key={idx} className="w-3.5 h-3.5 stroke-[2.5]" />
+                                ))}
+                              </span>
+                              {overflow > 0 && (
+                                <span className="text-[11px] font-black tabular-nums">
+                                  +{overflow}
+                                </span>
+                              )}
+                              <span className="text-xs font-extrabold tabular-nums ml-0.5">
+                                {guestCount}명
+                              </span>
+                            </div>
+                          )}
                         </div>
                         <button
                           type="button"
                           onClick={() => setSelectedTableNum(null)}
                           aria-label="선택 닫기"
-                          className="p-1.5 rounded-lg text-[#6B7DA0] hover:bg-[#EFF4FF] hover:text-[#002060]"
+                          className="p-1.5 rounded-lg text-[#6B7684] hover:bg-[#E5E8EB]/60 hover:text-[#191F28]"
                         >
                           <X className="w-4 h-4" />
                         </button>

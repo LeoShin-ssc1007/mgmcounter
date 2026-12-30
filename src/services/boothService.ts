@@ -31,6 +31,7 @@ import {
   cartToOrderItems,
   deriveOrderChannels,
   FIELD_LIMITS,
+  parseTableBadge,
   tableDocId,
   validateMenuInput,
   type SeatNumber,
@@ -531,6 +532,7 @@ export function subscribeTableStates(
             tableNumber: num as SeatNumber,
             occupied: Boolean(data.occupied),
             orderNumber: Number(data.orderNumber ?? 0),
+            guestCount: typeof data.guestCount === 'number' && Number.isFinite(data.guestCount) ? Math.max(0, Math.floor(data.guestCount)) : 0,
             updatedAt: toMillis(data.updatedAt),
           });
         }
@@ -555,6 +557,7 @@ export async function clearTableState(tableNumber: SeatNumber): Promise<void> {
       tableNumber,
       occupied: false,
       orderNumber: 0,
+      guestCount: 0,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -569,6 +572,7 @@ export async function setTableOccupied(tableNumber: SeatNumber, occupied: boolea
       tableNumber,
       occupied,
       orderNumber: 0,
+      guestCount: 0,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -592,6 +596,7 @@ export async function releaseTableIfMatchesOrder(
           tableNumber,
           occupied: false,
           orderNumber: 0,
+          guestCount: 0,
           updatedAt: serverTimestamp(),
         });
       }
@@ -671,6 +676,7 @@ export async function createOrder(params: {
           tableNumber: seatNumber,
           occupied: true,
           orderNumber: nextSeq,
+          guestCount: 0,
           updatedAt: serverTimestamp(),
         });
       }
@@ -797,6 +803,22 @@ export async function confirmOrderTicketReceived(
           orderNumber: order.orderNumber,
           createdAt: serverTimestamp(),
         });
+      }
+
+      const tableBadge = parseTableBadge(order.customerLabel);
+      if (tableBadge?.kind === 'table') {
+        const num = Number(tableBadge.number);
+        if (Number.isInteger(num) && num >= 1 && num <= 5) {
+          const tableNumber = num as SeatNumber;
+          const tableRef = doc(db, TABLES_COL, tableDocId(tableNumber));
+          tx.set(tableRef, {
+            tableNumber,
+            occupied: true,
+            orderNumber: order.orderNumber,
+            guestCount: Math.min(50, safeVisitors),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     });
   } catch (error) {
